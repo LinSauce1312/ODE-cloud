@@ -4,7 +4,7 @@
 
 ODE-cloud 把 7 家登录网盘的账号会话、分享列表和下载，以及 UC/光鸭 2 家游客分享直链，统一到一个 `node cli.mjs` 入口。整个项目是纯 ESM 源码。
 
-[使用教程](./USAGE.md) · [开发指南](./DEVELOPMENT.md)
+[使用教程](.docx/USAGE.md) · [开发指南](.docx/DEVELOPMENT.md)
 
 ## 特性
 
