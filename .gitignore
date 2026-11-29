@@ -14,3 +14,4 @@ downloads/
 *.part
 *.part.json
 *.resume.json
+SECURITY.md export-ignore
