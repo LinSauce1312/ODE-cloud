@@ -1,11 +1,7 @@
-# 安全政策
+# Security Policy
+## Reporting a Vulnerability
+Do not report high‑risk security vulnerabilities in public issues or pull requests.
 
-## 报告安全漏洞
-⚠️ **重要：不要在 Issue、Pull Request 里面提交高危安全漏洞！**
+Submit vulnerabilities using GitHub’s private security advisory feature. All such reports are kept confidential. I will investigate and address valid reports in a timely manner.
 
-本仓库支持 GitHub 私下漏洞报告通道来提交安全问题，提交的漏洞报告默认私密，不会对外公开。
-提交后，我会尽快查看、跟进修复。
-
-## 其他问题
-普通功能bug、使用问题，直接提交 Issue；
-代码改进、功能新增，提交 Pull Request。
+For regular bugs, usage questions and feature suggestions, please open an issue. Code contributions are welcome via pull requests.
