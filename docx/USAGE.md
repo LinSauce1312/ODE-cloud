@@ -26,17 +26,19 @@ node cli.mjs --help
 | --- | --- | --- | --- | --- |
 | 迅雷 | xunlei | 官网浏览器；另有 --sms | 支持 | HTTP；可选本地 SDK |
 | 夸克 | quark | 官网浏览器 | 支持 | HTTP |
-| 123 | pan123 | 官网浏览器 | 支持 | HTTP |
+| ~~123~~ | ~~pan123~~ | ~~官网浏览器~~ | ~~支持~~ | ~~HTTP~~ |
 | 天翼 | tianyi | 官网浏览器 | 支持 | HTTP |
 | 移动 | yidong | 官网浏览器捕获 authorization | 尚无独立账号校验，verified 为 null | HTTP |
 | 百度 | baidu | 官网浏览器 | 支持 | 官方分享递归列表；暂不支持下载（不转存、不解析直链） |
 | 115 | 115 | 官网浏览器 | 官方账号接口校验与账号信息 | HTTP |
-| UC | uc | 无需登录（游客分享直链） | 不适用（无账号模式） | 游客分享递归列表与直链；31001 需登录 / 23018 游客大小限制 |
+| ~~UC~~ | ~~uc~~ | ~~无需登录（游客分享直链）~~ | ~~不适用（无账号模式）~~ | ~~游客分享递归列表与直链；31001 需登录 / 23018 游客大小限制~~ |
 | 光鸭 | guangya | 无需登录（公开分享接口尝试） | 不适用（无账号模式） | /userres/v1 匿名列表与直链；207 分享者未开启免登录 |
+
+> **123 与 UC 已移除**：因 123 网盘政策变化、UC 网盘游客下载受限，本项目已移除这两家的全部功能（登录、下载、解析等）；表中带删除线的行仅为保留历史痕迹。
 
 “支持”表示保留了实现，不代表本次已经用真实账号在线验证。移动暂缺已证实的主动账号请求协议，verified 保持 null；其他平台通过官方接口判断，不会仅凭 Cookie/token 存在就报告成功。
 
-UC、光鸭为游客分享直链，不参与 login/status/whoami，也不保存账号。二者仅在 share/link/get 中按分享链接识别，无需先登录：UC 走官方游客分享接口，受 31001（需登录）与 23018（游客大小限制）约束；光鸭尝试文档化的公开 /userres/v1 匿名接口，若分享者未开启免登录（code 207）则明确失败，此时需在官网登录后下载，程序不会伪造登录或绕过该限制。
+~~UC~~、光鸭为游客分享直链，不参与 login/status/whoami，也不保存账号。二者仅在 share/link/get 中按分享链接识别，无需先登录：~~UC 走官方游客分享接口，受 31001（需登录）与 23018（游客大小限制）约束~~（UC 已移除）；光鸭尝试文档化的公开 /userres/v1 匿名接口，若分享者未开启免登录（code 207）则明确失败，此时需在官网登录后下载，程序不会伪造登录或绕过该限制。
 
 ## 3. 全部命令速查
 
@@ -68,16 +70,17 @@ node cli.mjs direct <HTTP(S)文件直链> --output <目标文件> [--engine http
 ```sh
 node cli.mjs login xunlei
 node cli.mjs login quark 
-node cli.mjs login pan123
 node cli.mjs login tianyi
 node cli.mjs login yidong
 node cli.mjs login baidu
 node cli.mjs login 115 --browser "C:/Program Files/Microsoft/Edge/Application/msedge.exe"
 ```
 
+~~node cli.mjs login pan123~~（123 已移除）
+
 | 参数 | 行为 |
 | --- | --- |
-| 平台 | 必填，仅限平台表中的 7 个登录标识（UC、光鸭不提供登录） |
+| 平台 | 必填，仅限平台表中的 6 个登录标识（光鸭不提供登录） |
 | --browser | 可选；无值时自动寻找浏览器，与不传此参数相同 |
 | --browser 路径 | 显式指定 Chrome / Edge 可执行文件；路径不是 profile 目录 |
 | --sms 手机号 | 仅迅雷；使用终端短信登录，不能与 --browser 混用 |
@@ -157,24 +160,25 @@ status all 不沿用历史 verified:true，而是本次重新校验；与单平�
 ```sh
 node cli.mjs whoami xunlei
 node cli.mjs whoami quark
-node cli.mjs whoami pan123
 node cli.mjs whoami tianyi
 node cli.mjs whoami baidu
 node cli.mjs whoami yidong
 node cli.mjs whoami 115
 ```
 
+~~node cli.mjs whoami pan123~~（123 已移除）
+
 平台必填；在线校验后返回四个统一状态字段与 account。账号信息扩展到官方响应中实际存在的 ID、用户名、昵称、脱敏联系方式、会员状态/等级/到期时间、容量总量/已用/剩余等白名单字段及受控子对象；不原样倾倒官方响应，不输出 Cookie、token、签名或带敏感参数的 URL。缺失字段不伪造，也不会把会员/容量信息当作登录成功依据。只展示该账号接口真实返回的信息，不代表每个平台都提供全部字段。移动暂缺已证实的主动账号请求协议，仍为 account:null、verified:null；无会话时 account:null、saved:false。
 
 ### 3.6 分享列表与完整文件路径
 
-登录平台先登录再列举；UC 与光鸭是游客/公开分享，不需要登录：
+登录平台先登录再列举；~~UC~~、光鸭是游客/公开分享，不需要登录（UC 已移除）：
 
 ```sh
-node cli.mjs share "https://pan.baidu.com/share/init?surl=XXXX"
-node cli.mjs share "https://drive.uc.cn/s/XXXX"            # UC 游客分享（提取码用 ?pwd=）
 node cli.mjs share "https://www.guangyapan.com/s/XXXX"     # 光鸭公开分享（访问码用 ?code= 或 ?pwd=）
 ```
+
+~~node cli.mjs share "https://drive.uc.cn/s/XXXX"            # UC 游客分享（提取码用 ?pwd=）~~（UC 已移除）
 
 始终输出 JSON，不需要任何格式参数：
 
@@ -200,11 +204,12 @@ node cli.mjs share "https://www.guangyapan.com/s/XXXX"     # 光鸭公开分享�
 
 ```sh
 node cli.mjs link "官方分享链接" --format json
-node cli.mjs link "https://drive.uc.cn/s/XXXX?pwd=abcd" --format curl    # UC 游客取链
 node cli.mjs link "https://www.guangyapan.com/s/XXXX" --format aria2  # 光鸭公开分享取链
 node cli.mjs link "官方分享链接" --format curl
 node cli.mjs link "官方分享链接" --format aria2 --file "目录/文件1.zip,目录/文件2.zip"
 ```
+
+~~node cli.mjs link "https://drive.uc.cn/s/XXXX?pwd=abcd" --format curl    # UC 游客取链~~（UC 已移除）
 
 | 参数 | 默认 / 约束 |
 | --- | --- |
@@ -225,10 +230,11 @@ node cli.mjs link "官方分享链接" --format aria2 --file "目录/文件1.zip
 node cli.mjs get "https://pan.xunlei.com/s/你的分享" --output "D:/Downloads" --engine http --file "文件夹名1/文件夹名2/真正的文件2.zip"
 node cli.mjs get "官方分享链接" --output "./downloads"
 node cli.mjs get "官方分享链接" --output "./downloads" --file "目录/文件1.zip,目录/文件2.zip" --workers 4 --chunk 8
-node cli.mjs get "https://drive.uc.cn/s/XXXX?pwd=abcd" --output "D:/Downloads"        # UC 游客下载
 node cli.mjs get "https://www.guangyapan.com/s/XXXX" --output "D:/Downloads"   # 光鸭公开分享下载
 node cli.mjs get "https://pan.xunlei.com/s/VP5p24kKNhi70haf2_fvl86oA1?pwd=vu6z" --output "D:/Downloads" --engine sdk
 ```
+
+~~node cli.mjs get "https://drive.uc.cn/s/XXXX?pwd=abcd" --output "D:/Downloads"        # UC 游客下载~~（UC 已移除）
 
 | 参数 | 默认 / 约束 |
 | --- | --- |
@@ -268,7 +274,7 @@ $env:ODE_CLOUD_HOME = 'D:/Private/ode-cloud-data'
 node cli.mjs status all
 ```
 
-credentials.json 保存迅雷会话与设备信息，adapter-credentials.json 保存夸克/123/天翼/移动/百度，cloud-credentials.json 保存 115。pan123-device-id、tasks/、sdk/ 属于运行状态，不随源码分发。旧会话没有时间时 capturedAt 为 null。源码搬走不会迁移账号，不读取旧原项目或 XLPAN_* 变量。浏览器路径探测可能读取系统 PROGRAMFILES/LOCALAPPDATA，不是账号导入。
+credentials.json 保存迅雷会话与设备信息，adapter-credentials.json 保存~~夸克/123/天翼/移动/百度~~（123 已移除，现为夸克/天翼/移动/百度），cloud-credentials.json 保存 115。~~pan123-device-id、~~tasks/、sdk/ 属于运行状态，不随源码分发。旧会话没有时间时 capturedAt 为 null。源码搬走不会迁移账号，不读取旧原项目或 XLPAN_* 变量。浏览器路径探测可能读取系统 PROGRAMFILES/LOCALAPPDATA，不是账号导入。
 
 凭据是本机明文敏感数据，写入尝试使用 0600；Windows 还需 ACL/磁盘加密保护。不要放进公共/同步目录、仓库、ZIP、聊天或日志。手动 yes 不扩大官网来源或取消校验。临时浏览器与终端结束时清理；profile 若受系统限制未能删除，应按提示处理。
 

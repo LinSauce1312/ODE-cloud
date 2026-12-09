@@ -47,12 +47,10 @@ const LOGIN_TIMEOUT_MS = 5 * 60 * 1000;
 const META = Object.freeze({
   xunlei: { id: 'xunlei', name: '迅雷云盘', short: '迅雷', color: '#4f8cff', login: true, sms: true, share: true, link: true, download: true, note: 'HTTP 多并发；可选本地 SDK' },
   quark: { id: 'quark', name: '夸克网盘', short: '夸克', color: '#6c7cff', login: true, sms: false, share: true, link: true, download: true, note: '官网浏览器登录后 HTTP 下载' },
-  pan123: { id: 'pan123', name: '123 网盘', short: '123', color: '#2dd4bf', login: true, sms: false, share: true, link: true, download: true, note: '支持官方账号校验' },
   tianyi: { id: 'tianyi', name: '天翼云盘', short: '天翼', color: '#38bdf8', login: true, sms: false, share: true, link: true, download: true, note: '官网浏览器登录后 HTTP 下载' },
   yidong: { id: 'yidong', name: '移动云盘', short: '移动', color: '#a78bfa', login: true, sms: false, share: true, link: true, download: true, note: '仅保存捕获会话，无独立账号校验' },
   baidu: { id: 'baidu', name: '百度网盘', short: '百度', color: '#fb7185', login: true, sms: false, share: true, link: false, download: false, note: '仅支持分享文件列表，不转存、不下载' },
   '115': { id: '115', name: '115 网盘', short: '115', color: '#60a5fa', login: true, sms: false, share: true, link: true, download: true, note: '官方账号接口校验' },
-  uc: { id: 'uc', name: 'UC 网盘', short: 'UC', color: '#fbbf24', login: false, sms: false, share: true, link: true, download: true, guest: true, note: '游客分享，无需登录；受官方游客限制' },
   guangya: { id: 'guangya', name: '光鸭网盘', short: '光鸭', color: '#f472b6', login: false, sms: false, share: true, link: true, download: true, guest: true, note: '公开分享接口，无需登录；分享者需开启免登录' },
 });
 

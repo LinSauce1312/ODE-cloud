@@ -4,11 +4,10 @@ import { CLOUDS, cloudLoginGuide, cookieFor, loginCloud, validateCloudCredential
 import { createServices, prepareShare } from '../src/cli-runtime.mjs';
 import { run } from '../cli.mjs';
 
-test('validates four cloud sessions against their original account endpoints', async () => {
+test('validates three cloud sessions against their original account endpoints', async () => {
   const cases = [
     ['baidu', { cookie: 'BDUSS=x; STOKEN=y; BDUSS_BFESS=z' }, { errno: 0, result: { username: 'me' } }, 'gettemplatevariable'],
     ['tianyi', { cookie: 'login=x' }, { res_code: 0 }, 'getUserBriefInfo'],
-    ['pan123', { token: 'sample-token' }, { code: 0, data: { Nickname: 'me' } }, 'yun.123pan.cn/b/api/user/info'],
     ['quark', { cookie: '__pus=x; __puus=y' }, { code: 'OK' }, '/account/info'],
   ];
   for (const [platform, credential, reply, urlPart] of cases) {
@@ -21,11 +20,6 @@ test('validates four cloud sessions against their original account endpoints', a
     };
     assert.equal(await validateCloudCredential(platform, credential, fetchImpl), true);
     assert.match(calledUrl, new RegExp(urlPart));
-    if (platform === 'pan123') {
-      assert.match(calledHeaders.Authorization || '', /Bearer sample-token/);
-      assert.match(calledHeaders.Origin || '', /yun\.123pan\.cn/);
-      assert.match(calledHeaders.Referer || '', /yun\.123pan\.cn/);
-    }
     if (platform === 'baidu') assert.match(calledHeaders.Cookie || '', /BDUSS=x/);
     assert.equal(await validateCloudCredential(platform, credential, async () => new Response('{}')), false);
   }
@@ -82,7 +76,6 @@ test('cookieFor still uses exact domain match for non-Tianyi platforms (Quark)',
 
 test('unified runtime keeps account credentials out of CDN requests and refreshes selected files only', async () => {
   for (const [platform, shareUrl, credential, opener] of [
-    ['pan123', 'https://www.123pan.com/s/AbC-123', { token: 'private' }, 'openPan123Share'],
     ['tianyi', 'https://cloud.189.cn/t/AbC123', { cookie: 'SSO=private' }, 'openTianyiShare'],
     ['yidong', 'https://yun.139.com/shareweb/#/w/i/xyz123', { authorization: 'Basic private' }, 'openYidongShare'],
   ]) {
@@ -134,8 +127,8 @@ test('unified direct service never loads cloud credentials or forwards authentic
   await assert.rejects(run(['direct', 'file:///c:/x', '--output', 'out.zip'], { services, output: () => {} }), /HTTP/);
 });
 
-test('exposes all five official login entry points without claiming SMS APIs', () => {
-  assert.deepEqual(Object.keys(CLOUDS), ['baidu', 'tianyi', 'pan123', 'quark', 'yidong']);
+test('exposes all four official login entry points without claiming SMS APIs', () => {
+  assert.deepEqual(Object.keys(CLOUDS), ['baidu', 'tianyi', 'quark', 'yidong']);
   assert.match(cloudLoginGuide('baidu').note, /官方网页/);
   assert.throws(() => cloudLoginGuide('unknown'), /不支持/);
   assert.equal(typeof loginCloud, 'function');
@@ -145,7 +138,6 @@ test('account inspection returns only safe identities and disables redirects', a
   const cases = [
     ['baidu', { cookie: 'BDUSS=private' }, { errno: 0, result: { username: '百度用户', token: 'private', phone: 'private' } }, { username: '百度用户' }],
     ['tianyi', { cookie: 'login=private' }, { res_code: 0, data: { userId: 42, nickname: '天翼用户', cookie: 'private' } }, { userId: 42, nickname: '天翼用户' }],
-    ['pan123', { token: 'private' }, { code: 0, data: { UID: 'not-allowlisted', Nickname: '123用户', token: 'private' } }, { Nickname: '123用户' }],
     ['quark', { cookie: '__pus=a; __puus=b' }, { code: 'OK', data: { uid: '42', nickname: '夸克用户', accessToken: 'private' } }, { uid: '42', nickname: '夸克用户' }],
   ];
   for (const [platform, credential, response, account] of cases) {
@@ -168,7 +160,7 @@ test('storage is never read from a page that navigated off the official origin',
     commands.push(params.expression);
     return { result: { value: 'https://evil.example/?token=untrusted' } };
   } };
-  assert.equal(await readOfficialStorage(session, 'pan123', 'localStorage.getItem("token")'), null);
+  assert.equal(await readOfficialStorage(session, 'quark', 'localStorage.getItem("token")'), null);
   assert.deepEqual(commands, ['location.href']);
   const trusted = { send: async (_method, params) => {
     if (params.expression === 'location.href') return { result: { value: 'https://pan.baidu.com/' } };

@@ -9,8 +9,8 @@ export const PORTABLE_FILES = Object.freeze([
   "package.json",
   "环境安装脚本.ps1",
   "README.md",
-  "USAGE.md",
-  "DEVELOPMENT.md",
+  "docx/USAGE.md",
+  "docx/DEVELOPMENT.md",
   ".gitignore",
   ".editorconfig",
   "scripts/check.mjs",
@@ -18,11 +18,9 @@ export const PORTABLE_FILES = Object.freeze([
   "src/cli-args.mjs",
   "src/cli-runtime.mjs",
   "src/cloud-login.mjs",
-  "src/pan123-share.mjs",
   "src/baidu-share.mjs",
   "src/tianyi-share.mjs",
   "src/yidong-share.mjs",
-  "src/uc-share.mjs",
   "src/guangya-share.mjs",
   "lib/paths.mjs",
   "lib/config.mjs",
@@ -48,7 +46,6 @@ export const PORTABLE_FILES = Object.freeze([
   "test/game-share.test.mjs",
   "test/web-login.test.mjs",
   "test/engine-fault.test.mjs",
-  "test/pan123-share.test.mjs",
   "test/tianyi-share.test.mjs",
   "test/yidong-share.test.mjs",
   "test/cloud-adapter.test.mjs",
@@ -57,7 +54,6 @@ export const PORTABLE_FILES = Object.freeze([
   "test/account-commands.test.mjs",
   "test/baidu-share.test.mjs",
   "test/download-progress.test.mjs",
-  "test/uc-share.test.mjs",
   "test/guangya-share.test.mjs"
 ]);
 

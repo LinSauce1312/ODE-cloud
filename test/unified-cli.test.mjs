@@ -8,7 +8,7 @@ import { createServices, prepareShare } from '../src/cli-runtime.mjs';
 
 const urls = {
   xunlei: 'https://pan.xunlei.com/s/example', quark: 'https://pan.quark.cn/s/example',
-  '115': 'https://115.com/s/swexample', pan123: 'https://www.123pan.com/s/Ab12-Z9',
+  '115': 'https://115.com/s/swexample',
   tianyi: 'https://cloud.189.cn/t/ABC', yidong: 'https://yun.139.com/shareweb/#/w/i/share1',
   baidu: 'https://pan.baidu.com/share/init?surl=example&pwd=nc1i',
 };
@@ -59,7 +59,7 @@ test('无效命令和参数在访问服务之前拒绝', async () => {
   const invalid = [
     ['unknown'], ['-h'], ['help'], ['ls', urls.quark], ['dl', 'https://example.test/a', '--output', 'a.zip'],
     ['login', 'unknown'], ['login', '115', '--sms', '13800138000'], ['login', 'xunlei', '--sms', 'invalid'],
-    ['login', 'xunlei', '--sms', '13800138000', '--user', 'account'], ['login', 'pan123', '--password', 'secret'],
+    ['login', 'xunlei', '--sms', '13800138000', '--user', 'account'],
     ['login', 'xunlei', '--user', 'account'], ['get', urls['115']], ['get', urls['115'], 'target'],
     ['get', urls['115'], 'target', '--output', 'other'], ['get', urls['115'], '--output'],
     ['get', urls['115'], '--output', ''], ['get', urls['115'], '--output', 'target', '--workers', '0'],
@@ -82,7 +82,7 @@ test('无效命令和参数在访问服务之前拒绝', async () => {
     ['share', urls['115'], '--output', 'target'], ['share', urls['115'], '--file', 'a.zip'],
     ['login'], ['logout'], ['status'], ['whoami'], ['status', 'xunlei'], ['status', 'all', '--verify'],
     ['login', 'quark', 'browser.exe'], ['login', 'xunlei', '--browser', '--sms', '13800138000'],
-    ['login', 'xunlei', '--user', 'account', '--pass', 'secret'], ['login', 'pan123', '--account', 'account'],
+    ['login', 'xunlei', '--user', 'account', '--pass', 'secret'],
     ['login', 'xunlei', '--browser', ''], ['login', 'xunlei', '--browser', '--browser'],
     ['fingerprint'], ['fingerprint', 'xunlei'], ['login-cloud', '115'], ['logout-cloud', '115'], ['whoami', 'all'], ['logout', 'all'],
   ];
@@ -94,11 +94,11 @@ test('无效命令和参数在访问服务之前拒绝', async () => {
   assert.equal(calls, 0);
 });
 
-test('status all 在线验证全部七平台', async () => {
+test('status all 在线验证全部六平台', async () => {
   const calls = [];
   const result = await run(['status', 'all'], { services: { status: async (platform, options) => { calls.push([platform, options.verify]); return { platform }; } }, output: silent });
   assert.deepEqual(calls.map(value => value[0]), PLATFORMS);
-  assert.equal(result.length, 7);
+  assert.equal(result.length, 6);
   assert.ok(calls.every(value => value[1] === true));
 });
 
@@ -187,12 +187,12 @@ test('xunlei HTTP 参数和 SDK 路径均仅 mock 原pipeline，不加载原生�
   assert.equal(Object.hasOwn(received, 'check'), false);
 });
 
-test('pan123 tianyi yidong 复用认证 opener，保持路径、请求头和取链刷新', async () => {
-  for (const platform of ['pan123', 'tianyi', 'yidong']) {
+test('tianyi yidong 复用认证 opener，保持路径、请求头和取链刷新', async () => {
+  for (const platform of ['tianyi', 'yidong']) {
     let downloaded;
     let links = 0;
     const opened = { files: [{ name: 'folder/file.zip', size: 3 }], share: {}, client: { getShareDownloadLink: async () => { links += 1; return { url: 'https://cdn.example/file', headers: { Cookie: 'cdn' } }; } } };
-    const opener = 'open' + { pan123: 'Pan123', tianyi: 'Tianyi', yidong: 'Yidong' }[platform] + 'Share';
+    const opener = 'open' + { tianyi: 'Tianyi', yidong: 'Yidong' }[platform] + 'Share';
     const services = createServices({
       loadCloudCredential: async () => ({ token: 'token', cookie: 'cookie', authorization: 'authorization' }),
       [opener]: async () => opened,
@@ -217,7 +217,7 @@ test('browser login supports every platform and xunlei sms remains the only dire
     await run(['login', platform, '--browser', 'browser.exe'], { services, output: silent });
   }
   await run(['login', 'xunlei', '--sms', '13800138000'], { services, output: silent });
-  assert.equal(calls.length, 22);
+  assert.equal(calls.length, 19);
   assert.ok(calls.some(([platform, options]) => platform === '115' && options.browser === true));
   assert.equal(calls.at(-1)[1].sms, '13800138000');
 });
@@ -238,7 +238,7 @@ test('logout requires and forwards every explicit platform', async () => {
 });
 
 
-test('whoami 转发七平台，direct 仅用严格 output/http/workers/chunk 参数', async () => {
+test('whoami 转发六平台，direct 仅用严格 output/http/workers/chunk 参数', async () => {
   const accounts = [];
   const calls = [];
   const services = {
@@ -255,11 +255,11 @@ test('whoami 转发七平台，direct 仅用严格 output/http/workers/chunk 参
 });
 
 test('get 和 direct 结果统一汇总绝对路径、数量与总字节', async () => {
-  const result = await run(['get', urls.pan123, '--output', 'target'], { output: silent, services: {
+  const result = await run(['get', urls.quark, '--output', 'target'], { output: silent, services: {
     download: async () => ({ results: [{ name: 'folder/a.zip', size: 3 }, { name: 'b.txt', size: 4 }] }),
   } });
   assert.deepEqual(result, {
-    platform: 'pan123', engine: 'http', output: path.resolve('target'), count: 2, totalBytes: 7,
+    platform: 'quark', engine: 'http', output: path.resolve('target'), count: 2, totalBytes: 7,
     results: [
       { ...fileInfo({ name: 'folder/a.zip', size: 3 }), path: path.resolve('target', 'folder', 'a.zip'), status: 'done' },
       { ...fileInfo({ name: 'b.txt', size: 4 }), path: path.resolve('target', 'b.txt'), status: 'done' },
@@ -326,16 +326,16 @@ test('link 分派到 handlers.link 并输出 json 链接结果，含完整层级
 
 test('link curl/aria2 渲染为纯文本，目录名使用安全参数且不落日志', async () => {
   const output = [];
-  const services = { link: async () => ({ platform: 'pan123', count: 1, totalBytes: 3, links: [
+  const services = { link: async () => ({ platform: 'quark', count: 1, totalBytes: 3, links: [
     { name: 'folder/a.zip', size: 3, url: 'https://cdn.example/f/a', headers: { Cookie: 'c=v' } },
   ] }) };
-  await run(['link', urls.pan123, '--format', 'curl'], { services, output: value => output.push(value) });
+  await run(['link', urls.quark, '--format', 'curl'], { services, output: value => output.push(value) });
   assert.equal(output.length, 1);
   assert.match(output[0], /^curl -L --create-dirs -o 'folder\/a\.zip'/);
   assert.match(output[0], /-H 'Cookie: c=v'/);
   assert.match(output[0], /'https:\/\/cdn\.example\/f\/a'/);
   output.length = 0;
-  await run(['link', urls.pan123, '--format', 'aria2'], { services, output: value => output.push(value) });
+  await run(['link', urls.quark, '--format', 'aria2'], { services, output: value => output.push(value) });
   assert.match(output[0], /^aria2c -d 'folder' -o 'a\.zip'/);
   assert.match(output[0], /--header='Cookie: c=v'/);
 });
@@ -349,16 +349,14 @@ test('link 拒绝百度下载链接并脱敏失败错误', async () => {
   });
 });
 
-test('UC 与光鸭按分享域名走无账号分支，share/link 都不读取任何账号凭据', async () => {
+test('光鸭按分享域名走无账号分支，share/link 都不读取任何账号凭据', async () => {
   const guests = {
-    uc: 'https://drive.uc.cn/s/share123?pwd=abcd',
     guangya: 'https://www.guangyapan.com/s/share456?code=abcd',
   };
   for (const [platform, url] of Object.entries(guests)) {
     assert.equal(prepareShare(url).platform, platform);
     assert.equal(prepareShare('分享链接：' + url).platform, platform);
   }
-  assert.throws(() => prepareShare('https://drive.uc.cn.evil.test/s/abc'), /无法识别官方分享平台/);
   assert.throws(() => prepareShare('https://www.guangyapan.com.evil.test/s/abc'), /无法识别官方分享平台/);
 
   for (const [platform, url] of Object.entries(guests)) {
@@ -370,7 +368,6 @@ test('UC 与光鸭按分享域名走无账号分支，share/link 都不读取任
     const services = createServices({
       loadCloudCredential: async () => { calls.push('credential'); throw new Error('游客模式不得读取账号凭据'); },
       loadBrowserCredential: async () => { calls.push('browser'); throw new Error('游客模式不得读取浏览器凭据'); },
-      openUcShare: async raw => { calls.push('open:' + raw); return opened; },
       openGuangyaShare: async raw => { calls.push('open:' + raw); return opened; },
     });
     const shared = await run(['share', url], { services, output: silent });
@@ -387,7 +384,6 @@ test('UC 与光鸭按分享域名走无账号分支，share/link 都不读取任
     let transferred;
     const downloading = createServices({
       loadCloudCredential: async () => { calls.push('credential'); throw new Error('游客模式不得读取账号凭据'); },
-      openUcShare: async raw => { calls.push('open:' + raw); return opened; },
       openGuangyaShare: async raw => { calls.push('open:' + raw); return opened; },
       downloadHttp: async options => { transferred = options; return { size: 3 }; },
     });

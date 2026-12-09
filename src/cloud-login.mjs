@@ -12,7 +12,6 @@ const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36
 export const CLOUDS = Object.freeze({
   baidu: { name: '百度网盘', loginUrl: 'https://pan.baidu.com/', domains: ['baidu.com', 'pan.baidu.com'] },
   tianyi: { name: '天翼云盘', loginUrl: 'https://cloud.189.cn/web/login.html', domains: ['189.cn', 'cloud.189.cn'] },
-  pan123: { name: '123网盘', loginUrl: 'https://login.123pan.com/centerlogin?redirect_url=https%3A%2F%2Fwww.123pan.com%2F&source_page=website', domains: ['123pan.com', 'www.123pan.com', 'login.123pan.com'] },
   quark: { name: '夸克网盘', loginUrl: 'https://pan.quark.cn/', domains: ['quark.cn', 'pan.quark.cn'] },
   yidong: { name: '移动云盘', loginUrl: 'https://yun.139.com/w/#/', domains: ['139.com', 'yun.139.com', 'user-njs.yun.139.com'] },
 });
@@ -60,7 +59,6 @@ export function cookieFor(platform, cookies) {
 
 function credentialPresent(platform, credential) {
   if (!credential || typeof credential !== 'object') return false;
-  if (platform === 'pan123') return typeof credential.token === 'string' && Boolean(credential.token.trim());
   if (platform === 'yidong') return typeof credential.authorization === 'string' && Boolean(credential.authorization.trim());
   const names = new Set((credential.cookie || '').split(';').filter((item) => item.includes('=') && item.slice(item.indexOf('=') + 1).trim()).map((item) => item.trim().split('=')[0]));
   // 与 YunX-Desktop 对齐：百度只要有 BDUSS 即视为已登录（STOKEN/BDUSS_BFESS 是加分项但非必需）。
@@ -87,19 +85,6 @@ export async function inspectCloudAccount(platform, credential, fetchImpl = fetc
   } else if (platform === 'tianyi') {
     url = `https://cloud.189.cn/api/portal/v2/getUserBriefInfo.action?noCache=${Date.now()}`;
     headers = { Cookie: credential.cookie, 'User-Agent': USER_AGENT };
-  } else if (platform === 'pan123') {
-    // 123 校验：Authorization: Bearer + Origin/Referer 头（实测 Cookie 方式会报 "cookie token is empty"）。
-    // 端点 yun.123pan.cn/b/api/user/info，成功 code==0 且 data 非空。
-    url = 'https://yun.123pan.cn/b/api/user/info';
-    headers = {
-      Authorization: `Bearer ${credential.token}`,
-      platform: 'web',
-      'app-version': '3',
-      Origin: 'https://yun.123pan.cn',
-      Referer: 'https://yun.123pan.cn/',
-      'User-Agent': USER_AGENT,
-      Accept: 'application/json, text/plain, */*',
-    };
   } else {
     url = 'https://pan.quark.cn/account/info?fr=pc&platform=pc';
     headers = { Cookie: credential.cookie, 'User-Agent': USER_AGENT };
@@ -111,7 +96,6 @@ export async function inspectCloudAccount(platform, credential, fetchImpl = fetc
     const verified = platform === '115' ? data.state === true && Number(data.errno ?? data.errNo ?? 0) === 0 && hasCloudIdentity(data.data)
       : platform === 'baidu' ? Number(data.errno) === 0 && Boolean(data.result?.username)
       : platform === 'tianyi' ? Number(data.res_code) === 0
-      : platform === 'pan123' ? Number(data.code) === 0 && Boolean(data.data)
       : data.code === 'OK';
     const identity = platform === 'baidu' ? data.result : data.data || data;
     return { verified, account: verified ? safeCloudIdentity(identity) : null };
@@ -272,16 +256,6 @@ async function browserPages(port) {
   return response.json();
 }
 
-function tokenFromUrl(raw) {
-  try {
-    const url = new URL(raw);
-    if (url.protocol === 'https:' && /(^|\.)123pan\.(com|cn)$/.test(url.hostname) && url.searchParams.has('token')) {
-      return url.searchParams.get('token') || '';
-    }
-  } catch {}
-  return '';
-}
-
 export async function readOfficialStorage(session, platform, expression) {
   const location = await session.send('Runtime.evaluate', { expression: 'location.href', returnByValue: true });
   if (!targetAllowed(platform, location?.result?.value)) return null;
@@ -289,11 +263,6 @@ export async function readOfficialStorage(session, platform, expression) {
   const guard = "location.protocol === 'https:' && !location.port && !location.username && !location.password && " + domains + ".some(domain => location.hostname === domain || location.hostname.endsWith('.' + domain))";
   const result = await session.send('Runtime.evaluate', { expression: '(' + guard + ') ? (' + expression + ') : null', returnByValue: true });
   return result?.result?.value ?? null;
-}
-
-async function tokenFromStorage(session) {
-  const value = await readOfficialStorage(session, 'pan123', "localStorage.getItem('token') || localStorage.getItem('authorToken') || ''");
-  return typeof value === 'string' ? value.trim() : '';
 }
 
 async function baiduKeysFromStorage(session) {
@@ -335,13 +304,12 @@ async function stopBrowser(child) {
 
 export async function loginWithBrowser(platform, { browserPath, timeoutMs = 300000, onStatus, fetchImpl = fetch, manualConfirm = null } = {}) {
   const cloud = cloudLoginGuide(platform);
-  const name = ({ baidu: '百度', tianyi: '天翼', pan123: '123', quark: '夸克', yidong: '移动' })[platform] + '云盘';
+  const name = ({ baidu: '百度', tianyi: '天翼', quark: '夸克', yidong: '移动' })[platform] + '云盘';
   const executable = await findBrowser(browserPath);
   const profile = await fs.mkdtemp(path.join(os.tmpdir(), 'ode-cloud-browser-'));
   let child;
   const sessions = new Map();
   const mobileState = { requestId: '', responseId: '', authorization: '', ok: false };
-  let observedToken = '';
   let baiduStorageKeys = {};
   let lastFingerprint = '';
   let lastValidationAt = 0;
@@ -361,11 +329,6 @@ export async function loginWithBrowser(platform, { browserPath, timeoutMs = 3000
         mobileLoginEvent(event, mobileState);
         // 与 ODE 原版对齐：登录成功以捕获到 authorization 为准，不再解析 getUser 响应体。
       }
-      if (platform === 'pan123') {
-        observedToken ||= tokenFromUrl(event.params?.request?.url);
-        observedToken ||= tokenFromUrl(event.params?.frame?.url);
-        observedToken ||= tokenFromUrl(event.params?.url);
-      }
     };
     const first = await attachPage(initial, port, (event) => onEvent(event, first).catch(() => {}));
     sessions.set(first.id, first);
@@ -376,7 +339,7 @@ export async function loginWithBrowser(platform, { browserPath, timeoutMs = 3000
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
       const manualYes = manualConfirm ? await Promise.resolve().then(() => manualConfirm()).catch(() => false) : false;
-      if (manualYes) { observedToken = ''; baiduStorageKeys = {}; lastFingerprint = ''; lastValidationAt = 0; }
+      if (manualYes) { baiduStorageKeys = {}; lastFingerprint = ''; lastValidationAt = 0; }
       const pages = await browserPages(port);
       for (const page of pages) {
         if (page.type !== 'page' || !page.webSocketDebuggerUrl || sessions.has(page.id) || !targetAllowed(platform, page.url)) continue;
@@ -393,12 +356,6 @@ export async function loginWithBrowser(platform, { browserPath, timeoutMs = 3000
         try {
           const location = await session.send('Runtime.evaluate', { expression: 'location.href', returnByValue: true });
           if (!targetAllowed(platform, location?.result?.value)) continue;
-          if (platform === 'pan123') {
-            observedToken ||= tokenFromUrl(location?.result?.value);
-            if (!observedToken) observedToken = await tokenFromStorage(session).catch(() => '');
-            const history = await session.send('Page.getNavigationHistory');
-            for (const item of history.entries || []) observedToken ||= tokenFromUrl(item.url);
-          }
           if (platform === 'baidu') {
             const fresh = await baiduKeysFromStorage(session).catch(() => ({}));
             if (fresh.BDUSS) baiduStorageKeys.BDUSS ||= fresh.BDUSS;
@@ -432,9 +389,9 @@ export async function loginWithBrowser(platform, { browserPath, timeoutMs = 3000
           const extra = Object.entries(baiduStorageKeys).map(([k, v]) => `${k}=${v}`).join('; ');
           cookieStr = `${cookieStr}; ${extra}`.replace(/^;\s*/, '');
         }
-        const credential = { cookie: cookieStr, token: observedToken, capturedAt: new Date().toISOString() };
+        const credential = { cookie: cookieStr, capturedAt: new Date().toISOString() };
         if (credentialPresent(platform, credential)) {
-          const fingerprint = `${credential.cookie}|${credential.token}`;
+          const fingerprint = `${credential.cookie}`;
           if (fingerprint !== lastFingerprint || Date.now() - lastValidationAt > 5000) {
             lastFingerprint = fingerprint;
             lastValidationAt = Date.now();
