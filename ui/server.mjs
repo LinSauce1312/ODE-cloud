@@ -659,11 +659,12 @@ async function serveStatic(req, res, pathname) {
     if (error.code === 'ENOENT' || error.code === 'EISDIR') return fail(res, 404, '页面不存在');
     throw error;
   }
-  const type = MIME[path.extname(target).toLowerCase()] || 'application/octet-stream';
+  const extension = path.extname(target).toLowerCase();
+  const type = MIME[extension] || 'application/octet-stream';
   res.writeHead(200, {
     'content-type': type,
     'content-length': data.length,
-    'cache-control': pathname === '/' || pathname.endsWith('.html') ? 'no-cache' : 'public, max-age=3600',
+    'cache-control': ['.html', '.js', '.css'].includes(extension) ? 'no-cache' : 'public, max-age=3600',
   });
   if (req.method === 'HEAD') res.end();
   else res.end(data);
