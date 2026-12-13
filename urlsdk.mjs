@@ -15,7 +15,7 @@ const defaultDirectory = path.join(path.dirname(fileURLToPath(import.meta.url)),
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
 export function sdkDirectory() {
-  return path.resolve(process.env.ODE_CLOUD_SDK_DIR || defaultDirectory);
+  return defaultDirectory;
 }
 
 export function extractSdkArchive(bytes, hashes = SDK_HASHES) {

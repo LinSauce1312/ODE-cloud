@@ -8,6 +8,7 @@ import { loginWithBrowser, loadCloudCredential as loadBrowserCredential, loadClo
 import { loginCloud, inspectCloudAccount, safeCloudIdentity, hasCloudIdentity, loadCloudCredential, clearCredential } from './cloud-login.mjs';
 import { openBaiduShare, parseBaiduShareUrl } from './baidu-share.mjs';
 import { openGuangyaShare, parseGuangyaShareUrl } from './guangya-share.mjs';
+import { openUcShare, parseUcShareUrl } from './uc-share.mjs';
 import { createDownloadProgress, fileInfo } from '../lib/download-progress.mjs';
 import { openTianyiShare, parseTianyiShareUrl } from './tianyi-share.mjs';
 import { openYidongShare, parseYidongShareUrl } from './yidong-share.mjs';
@@ -26,12 +27,12 @@ export function prepareShare(raw, options = {}) {
   if (url.protocol === 'http:' && url.hostname === 'pan.baidu.com' && !url.username && !url.password && !url.port) url.protocol = 'https:';
   if (url.protocol !== 'https:' || url.username || url.password || url.port) throw new Error('只接受无嵌入凭据的官方 HTTPS 分享链接');
   const host = url.hostname.toLowerCase();
-  const domains = { 'pan.xunlei.com': 'xunlei', 'pan.quark.cn': 'quark', '115.com': '115', '115cdn.com': '115', '115rc.com': '115', 'cloud.189.cn': 'tianyi', 'yun.139.com': 'yidong', 'pan.baidu.com': 'baidu', 'www.guangyapan.com': 'guangya', 'guangyapan.com': 'guangya' };
+  const domains = { 'pan.xunlei.com': 'xunlei', 'pan.quark.cn': 'quark', '115.com': '115', '115cdn.com': '115', '115rc.com': '115', 'cloud.189.cn': 'tianyi', 'yun.139.com': 'yidong', 'pan.baidu.com': 'baidu', 'drive.uc.cn': 'uc', 'fast.uc.cn': 'uc', 'www.guangyapan.com': 'guangya', 'guangyapan.com': 'guangya' };
   const platform = domains[host];
   if (!platform) throw new Error('无法识别官方分享平台');
 
   const value = String(raw).replace(original, url.href);
-  const parsers = { baidu: parseBaiduShareUrl, guangya: parseGuangyaShareUrl, quark: parseQuarkShareUrl, '115': parse115ShareUrl, tianyi: parseTianyiShareUrl, yidong: parseYidongShareUrl };
+  const parsers = { baidu: parseBaiduShareUrl, guangya: parseGuangyaShareUrl, uc: parseUcShareUrl, quark: parseQuarkShareUrl, '115': parse115ShareUrl, tianyi: parseTianyiShareUrl, yidong: parseYidongShareUrl };
   parsers[platform]?.(value);
   if (options.engine === 'sdk' && platform !== 'xunlei') throw new Error('只有迅雷分享支持 SDK/P2SP');
   return { platform, raw: value, url: url.href };
@@ -42,7 +43,7 @@ export function createServices(overrides = {}) {
     authLoader: () => XunleiAuth.load(), loginXunleiWithBrowser, loginWithBrowser, loginCloud,
     inspectCloudAccount, loadBrowserCredential, loadCloudCredentialRecord, clearCloudCredential, loadCloudCredential, clearCredential,
     cloudClient, runCloudPipeline, runPipeline, downloadHttp,
-    xunleiShareFactory: auth => new GameAssistantShare(auth), openBaiduShare, openGuangyaShare, openTianyiShare, openYidongShare,
+    xunleiShareFactory: auth => new GameAssistantShare(auth), openBaiduShare, openGuangyaShare, openUcShare, openTianyiShare, openYidongShare,
     terminalFactory: () => createInterface({ input: process.stdin, output: process.stdout }), stat,
     ...overrides,
   };
@@ -78,27 +79,10 @@ export function createServices(overrides = {}) {
       const resolved = await dependencies.openGuangyaShare(prepared.raw);
       return { platform: prepared.platform, ...resolved, resolved };
     }
-    if (prepared.platform === 'baidu') {
-      const credential = await dependencies.loadCloudCredential('baidu');
-      const openAnonymous = async () => {
-        const resolved = await dependencies.openBaiduShare(prepared.raw, {});
-        return { platform: prepared.platform, ...resolved, resolved };
-      };
-      if (credential?.cookie) {
-        try {
-          const resolved = await dependencies.openBaiduShare(prepared.raw, credential);
-          return { platform: prepared.platform, ...resolved, resolved };
-        } catch (error) {
-          if (!/重新认证/.test(String(error?.message || ''))) throw error;
-          return openAnonymous();
-        }
-      }
-      return openAnonymous();
-    }
     const credential = await dependencies.loadCloudCredential(prepared.platform);
     const required = prepared.platform === 'yidong' ? 'authorization' : 'cookie';
     if (!credential?.[required]) throw new Error('请先执行 node cli.mjs login ' + prepared.platform);
-    const opener = { tianyi: dependencies.openTianyiShare, yidong: dependencies.openYidongShare }[prepared.platform];
+    const opener = { baidu: dependencies.openBaiduShare, tianyi: dependencies.openTianyiShare, yidong: dependencies.openYidongShare, uc: dependencies.openUcShare }[prepared.platform];
     const resolved = await opener(prepared.raw, credential);
     return { platform: prepared.platform, ...resolved, resolved };
   };
@@ -284,7 +268,7 @@ export function createServices(overrides = {}) {
     },
     async direct(value, target, options, onProgress) {
       const host = new URL(value).hostname.toLowerCase();
-      if (['pan.quark.cn', 'pan.baidu.com', 'guangyapan.com', 'pan.xunlei.com', '115.com', '115cdn.com', '115rc.com', 'cloud.189.cn', 'yun.139.com'].some(domain => host === domain || host.endsWith('.' + domain))) throw new Error('网盘分享页请使用 get，而不是 direct');
+      if (['pan.quark.cn', 'pan.baidu.com', 'drive.uc.cn', 'fast.uc.cn', 'guangyapan.com', 'pan.xunlei.com', '115.com', '115cdn.com', '115rc.com', 'cloud.189.cn', 'yun.139.com'].some(domain => host === domain || host.endsWith('.' + domain))) throw new Error('网盘分享页请使用 get，而不是 direct');
       const metadata = await dependencies.stat(target).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
       if (metadata?.isDirectory()) throw new Error('direct 目标必须是文件名，不能是目录');
       const name = path.basename(target);

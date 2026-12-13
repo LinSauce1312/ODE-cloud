@@ -38,7 +38,7 @@ test('all status rows perform the same official verification as single-platform 
     inspectCloudAccount: async platform => { calls.push(platform); return { verified: platform === 'yidong' ? null : true, account: { id: platform } }; },
   });
   const all = await run(['status', 'all'], { services, output: () => {} });
-  assert.equal(calls.length, 6);
+  assert.equal(calls.length, 7);
   for (const status of all) {
     assert.deepEqual(Object.keys(status), keys);
     const single = await run(['status', status.platform, '--verify'], { services, output: () => {} });
@@ -53,7 +53,7 @@ test('missing credentials and old credentials without a timestamp keep explicit 
     loadCloudCredentialRecord: async () => ({ cookie: '', capturedAt: null }),
     loadCloudCredential: async () => null,
   });
-  for (const platform of ['xunlei', 'quark', 'tianyi', 'yidong', 'baidu', '115']) {
+  for (const platform of ['xunlei', 'quark', 'tianyi', 'yidong', 'baidu', '115', 'uc']) {
     assert.deepEqual(await services.status(platform, { verify: true }), { platform, saved: false, verified: false, capturedAt: null });
   }
 });
@@ -74,13 +74,13 @@ test('whoami uses the matching official account inspector and unsupported platfo
     loadCloudCredential: async () => ({ cookie: 'private', token: 'private', authorization: 'private', capturedAt: timestamp }),
     inspectCloudAccount: async platform => { calls.push(platform); return platform === 'yidong' ? { verified: null, account: null } : { verified: true, account: { id: platform } }; },
   });
-  for (const platform of ['quark', 'tianyi', 'baidu', '115']) assert.equal((await services.whoami(platform)).account.id, platform);
+  for (const platform of ['quark', 'tianyi', 'baidu', '115', 'uc']) assert.equal((await services.whoami(platform)).account.id, platform);
   for (const platform of ['yidong']) {
     const result = await services.whoami(platform);
     assert.equal(result.verified, null);
     assert.equal(result.account, null);
   }
-  assert.deepEqual(calls, ['quark', 'tianyi', 'baidu', '115', 'yidong']);
+  assert.deepEqual(calls, ['quark', 'tianyi', 'baidu', '115', 'uc', 'yidong']);
 });
 
 test('manual polling is offered to every browser implementation and terminals always close', async () => {
@@ -94,12 +94,12 @@ test('manual polling is offered to every browser implementation and terminals al
     loginWithBrowser: async (platform, options) => { assert.equal(await options.manualConfirm(), true); return { verified: true }; },
     loginCloud: async (platform, options) => { assert.equal(await options.manualConfirm(), true); return { verified: platform === 'yidong' ? null : true }; },
   });
-  for (const platform of ['xunlei', 'quark', 'tianyi', 'yidong', 'baidu', '115']) {
+  for (const platform of ['xunlei', 'quark', 'tianyi', 'yidong', 'baidu', '115', 'uc']) {
     const result = await services.login(platform, { browser: true });
     assert.deepEqual(Object.keys(result), keys);
     assert.equal(result.verified, platform === 'yidong' ? null : true);
   }
-  assert.equal(closes, 6);
+  assert.equal(closes, 7);
 });
 
 test('SMS never persists a candidate that fails official identity verification', async () => {
@@ -122,10 +122,10 @@ test('one rejected account inspector does not stop the remaining status rows', a
     inspectCloudAccount: async platform => { calls.push(platform); if (platform === 'quark') throw new Error('offline'); return { verified: true, account: { id: platform } }; },
   });
   const rows = await run(['status', 'all'], { services, output: () => {} });
-  assert.equal(rows.length, 6);
+  assert.equal(rows.length, 7);
   assert.equal(rows.find(row => row.platform === 'quark').verified, false);
   assert.equal(rows.find(row => row.platform === '115').verified, true);
-  assert.equal(calls.length, 5);
+  assert.equal(calls.length, 6);
 });
 
 test('official xunlei account requests reject redirects and have a deadline', async context => {
@@ -147,4 +147,3 @@ test('retired password entry points stay absent while SMS and session methods re
   assert.equal(auth.deviceId, 'device');
   for (const method of ['sendSmsCode', 'loginWithSmsCode', 'captchaInit', 'refresh', 'ensureFresh', 'request', 'me', 'logout']) assert.equal(typeof auth[method], 'function');
 });
-

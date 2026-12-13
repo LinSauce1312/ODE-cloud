@@ -4,11 +4,23 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createHash, createDecipheriv } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { deflateRawSync } from 'node:zlib';
-import { extractSdkArchive, fetchSdkArchive, installSdkFromUrl, sdkStatus, runSdkInstaller, resolveSdkSource } from '../urlsdk.mjs';
+import { extractSdkArchive, fetchSdkArchive, installSdkFromUrl, sdkDirectory, sdkStatus, runSdkInstaller, resolveSdkSource } from '../urlsdk.mjs';
 
 const components = { 'download.node': Buffer.from('test-addon-not-executable'), 'xl_thunder_sdk.dll': Buffer.from('test-library-not-executable') };
 const hashes = Object.fromEntries(Object.entries(components).map(([name, bytes]) => [name, createHash('sha256').update(bytes).digest('hex')]));
+
+test('SDK 目录固定在安装脚本旁，忽略旧的环境变量', () => {
+  const oldValue = process.env.ODE_CLOUD_SDK_DIR;
+  process.env.ODE_CLOUD_SDK_DIR = path.join(os.tmpdir(), 'sdk-dir-override');
+  try {
+    assert.equal(sdkDirectory(), fileURLToPath(new URL('../native/win32-x64', import.meta.url)));
+  } finally {
+    if (oldValue === undefined) delete process.env.ODE_CLOUD_SDK_DIR;
+    else process.env.ODE_CLOUD_SDK_DIR = oldValue;
+  }
+});
 
 function archive(entries = Object.entries(components).map(([name, content]) => ({ name: 'win32-x64/' + name, content })), method = 8) {
   const locals = [];
@@ -196,4 +208,3 @@ test('Feijipan CLI asks only for URL and wrong hashes leave target untouched', a
     assert.deepEqual(await fs.readdir(directory), []);
   } finally { await fs.rm(directory, { recursive: true, force: true }); }
 });
-

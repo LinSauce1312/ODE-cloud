@@ -1,6 +1,6 @@
 # ODE-cloud 开发指南
 
-本项目是独立的 Node.js 网盘命令行项目，不提供 UI，不依赖软件/游戏查询项目或旧项目目录。面向使用者的完整命令教程见 [USAGE](USAGE.md)，项目介绍见 [README](README.md)，本文件说明开发结构、扩展方式及验证边界。
+本指南说明独立 Node.js 网盘 CLI 的开发结构、扩展方式及验证边界。CLI 不依赖本地网页界面、软件/游戏查询项目或旧项目目录。面向使用者的完整命令教程见 [USAGE](USAGE.md)，项目介绍见 [README](../README.md)。
 
 ## 1. 环境与快速运行
 
@@ -32,8 +32,9 @@ ODE-cloud/
 ├── .editorconfig
 ├── .gitignore
 ├── README.md
-├── USAGE.md
-├── DEVELOPMENT.md
+├── docx/
+│   ├── USAGE.md
+│   └── DEVELOPMENT.md
 ├── package.json
 ├── cli.mjs
 ├── 环境安装脚本.ps1
@@ -48,6 +49,7 @@ ODE-cloud/
 │   ├── baidu-share.mjs
 │   ├── tianyi-share.mjs
 │   ├── yidong-share.mjs
+│   ├── uc-share.mjs
 │   └── guangya-share.mjs
 ├── lib/
 │   ├── paths.mjs
@@ -78,6 +80,7 @@ ODE-cloud/
     ├── sdk-engine.test.mjs
     ├── standalone.test.mjs
     ├── tianyi-share.test.mjs
+    ├── uc-share.test.mjs
     ├── guangya-share.test.mjs
     ├── unified-cli.test.mjs
     ├── urlsdk.test.mjs
@@ -85,7 +88,7 @@ ODE-cloud/
     └── yidong-share.test.mjs
 ~~~
 
-> 目录树已不再列出 **~~src/pan123-share.mjs~~、~~src/uc-share.mjs~~、~~test/pan123-share.test.mjs~~、~~test/uc-share.test.mjs~~**——这四个文件（123、UC 网盘支持）已移除，仅在此保留历史痕迹。
+123 网盘不在支持范围，便携包不包含其历史适配器。
 
 旧的 cli-options、cloud-download、share、integrity 模块不再是此目录结构的一部分；不要恢复第二套参数解析或旧账号密码登录入口。
 
@@ -109,17 +112,16 @@ cli.mjs run(argv)
 
 多个文件按顺序下载；workers 控制单个文件的 HTTP 分片请求并发，不是同时下载多少个文件。默认 HTTP；不能把网页 URL 当作文件直链交给 direct。
 
-- [cli.mjs](cli.mjs)：唯一主 CLI 入口、统一帮助、结果 JSON、退出码及进度渲染器生命周期。
-- [cli-args.mjs](src/cli-args.mjs)：命令 schema、平台集合、必填参数、参数冲突、output 绝对路径以及 MiB 到字节转换。
-- [cli-runtime.mjs](src/cli-runtime.mjs)：服务组装、账号分派、分享平台识别、精确路径筛选、HTTP 与各管线的衔接。
-- [cloud-login.mjs](src/cloud-login.mjs)：百度/天翼/~~123/~~夸克/移动官网浏览器捕获、adapter 凭据存储、账号官方检查与安全信息投影。
+- [cli.mjs](../cli.mjs)：唯一主 CLI 入口、统一帮助、结果 JSON、退出码及进度渲染器生命周期。
+- [cli-args.mjs](../src/cli-args.mjs)：命令 schema、平台集合、必填参数、参数冲突、output 绝对路径以及 MiB 到字节转换。
+- [cli-runtime.mjs](../src/cli-runtime.mjs)：服务组装、账号分派、分享平台识别、精确路径筛选、HTTP 与各管线的衔接。
+- [cloud-login.mjs](../src/cloud-login.mjs)：百度、天翼、夸克、移动、UC 官网浏览器捕获、adapter 凭据存储、账号官方检查与安全信息投影。
 - [web-login.mjs](lib/web-login.mjs)：迅雷官网会话捕获，验证候选 token 后再保存。
 - [browser-login.mjs](lib/browser-login.mjs)：115 浏览器 Cookie 登录及凭据存储；同时保留夸克凭据的过滤/读取/退出桥接。不要因为夸克网页登录走另一模块就删除整个文件。
 - [auth.mjs](lib/auth.mjs)：迅雷会话、SMS、验证码令牌、refresh、鉴权请求与退出，不再提供账号密码登录。
 - [game-share.mjs](lib/game-share.mjs)：迅雷分享列表、取链与共享安全路径校验。
 - [quark.mjs](lib/quark.mjs)、[pan115.mjs](lib/pan115.mjs) 及 [src 中的平台模块](src/)：官网分享解析、分页、目录遍历、平台短期下载请求（百度仅列表，不提供下载）。
-- ~~[pan123-share.mjs](src/pan123-share.mjs)：123 网盘分享解析/取链。已移除。~~
-- ~~[uc-share.mjs](src/uc-share.mjs)：UC 游客分享（pc-api.uc.cn 分享令牌 → transfer_share/detail 列举 → file/download 取直链）。已移除。~~
+- [uc-share.mjs](../src/uc-share.mjs)：凭据只用于 `https://pc-api.uc.cn` 的四个允许接口：`/member` 校验登录，分享令牌 → `transfer_share/detail` 递归列举 → `file/download` 取官方临时直链。拒绝跳转，HTTP 文件传输及链接导出不带账号 Cookie。
 - [guangya-share.mjs](src/guangya-share.mjs)：光鸭公开分享。文档化 /userres/v1 命名空间 get_share_access_token → 递归 get_share_page_files_list → get_share_download_url，全程无账号凭据；分享者未开启免登录（code 207）时明确失败，不使用 LinkSwift 的 /nd.bizuserres.s/v1 已登录命名空间。
 - [pipeline.mjs](lib/pipeline.mjs)：迅雷 HTTP/SDK 顺序文件编排；[cloud-pipeline.mjs](lib/cloud-pipeline.mjs)：夸克/115 HTTP 编排；[export-format.mjs](lib/export-format.mjs)：把 link 结果渲染成 json/curl/aria2 纯文本，仅做格式化，不碰网络与凭据。
 - [engine.mjs](lib/engine.mjs)：通用 HTTP 传输与断点；[sdk-engine.mjs](lib/sdk-engine.mjs)：按需加载原生组件，不负责安装组件。
@@ -159,7 +161,7 @@ await run(['direct', 'https://example.com/file.bin', '--output', './output/file.
 
 ### 账号
 
-当前登录平台为 xunlei、quark、~~pan123（123，已移除）~~、tianyi、yidong、baidu、115。login 默认官网浏览器，仅迅雷另有 --sms；不接受 --account、--password、旧密码环境变量或其他登录别名。~~UC（uc）、~~光鸭（guangya）为游客分享直链，不提供 login/status/whoami，仅在 share/link/get 中按分享域名识别（~~UC 已移除，现仅剩光鸭~~）。
+当前登录平台为 xunlei、quark、tianyi、yidong、baidu、115、uc。login 默认官网浏览器，仅迅雷另有 --sms；不接受 --account、--password、旧密码环境变量或其他登录别名。只有光鸭（guangya）走公开分享分支，没有 login/status/whoami。
 
 账号状态统一为：
 
@@ -174,11 +176,11 @@ await run(['direct', 'https://example.com/file.bin', '--output', './output/file.
 - 移动当前可捕获官网 authorization，但缺少可确认的官方账号核验协议，所以 verified 必须为 null，不能伪装为 true。
 - account 仅允许已投影的身份、掩码联系方式及有限账号元数据，不能直接返回官方原始响应、Cookie、token、密码或签名链接。
 
-默认数据目录由 [paths.mjs](lib/paths.mjs) 定义：ODE_CLOUD_HOME 或用户主目录下 .ode-cloud。迅雷为 credentials.json；adapter-credentials.json 保存夸克/~~123/~~天翼/移动/百度（123 已移除）；cloud-credentials.json 保存 115。不要随源码或 ZIP 分发这些文件。
+默认数据目录由 [paths.mjs](../lib/paths.mjs) 定义：ODE_CLOUD_HOME 或用户主目录下 .ode-cloud。迅雷为 credentials.json；adapter-credentials.json 保存夸克、天翼、移动、百度和 UC；cloud-credentials.json 保存 115。不要随源码或 ZIP 分发这些文件。
 
 ### 分享与下载
 
-prepareShare 返回 platform、raw、url；它不是密码输入界面。光鸭在此按 guangyapan.com 域名识别为 guangya，并在 resolveCloud 中走无账号的 openGuangyaShare 分支；不经过 loadCloudCredential，也不会触发 login。~~UC 曾在此按 drive.uc.cn / fast.uc.cn 域名识别为 uc 并走无账号的 openUcShare 分支，现已移除。~~ 提取码只从链接或分享文案读入，字段名 password 在平台分享对象中表示分享访问码，不能因删除账号密码功能而一并删除。
+prepareShare 返回 platform、raw、url；它不是密码输入界面。光鸭在此按 guangyapan.com 域名识别为 guangya，并在 resolveCloud 中走唯一不读取账号的 openGuangyaShare 分支。UC 按 drive.uc.cn / fast.uc.cn 识别为 uc，通过 loadCloudCredential 读取官网会话，并在访问分享接口前调用受登录保护的 `/member`；百度同样要求保存的账号，不尝试游客降级。提取码只从链接或分享文案读取，平台分享对象的 password 字段表示分享访问码，不是账号密码。
 
 适配器内部文件至少应具备完整相对 name、size 以及平台取链需要的 id 等字段。目录层级使用 /，不得在输出阶段只保留 basename。CLI 文件投影由 fileInfo 统一产生 name、size、sizeBytes、filename、directory、extension、type，有限保留 id 与格式有效的散列。
 
@@ -206,7 +208,7 @@ HTTP 下载在目标文件旁写临时文件：
 
 独立 [urlsdk.mjs](urlsdk.mjs) 仅在用户主动执行时下载小飞机无密码公开单 ZIP 分享或 HTTPS ZIP；不被主 CLI 自动运行。只安装摘要匹配的 download.node 与 xl_thunder_sdk.dll，不覆盖现存同名文件，不执行下载代码或原生组件，不把私人分享 URL 写进项目。
 
-默认组件目录是脚本旁 native/win32-x64，可用 ODE_CLOUD_SDK_DIR 指定。SDK 运行状态目录位于账号数据目录的 sdk 下。安装验证通过不代表 ABI 匹配、官方账号可用或能加速；发布包始终不含 SDK 二进制。--engine sdk 仅迅雷分享可用，并拒绝 --workers/--chunk，SDK 自行调度。
+SDK 组件固定安装及加载于项目内的 `native/win32-x64`；SDK 运行状态仍在账号数据目录的 sdk 下。安装验证通过不代表 ABI 匹配、官方账号可用或能加速；发布包始终不含 SDK 二进制。CLI 默认 HTTP，`--engine sdk` 仅迅雷分享可用，并拒绝 --workers/--chunk。网页界面仅迅雷默认选择 SDK。
 
 ## 7. 新增平台或参数
 
@@ -256,4 +258,4 @@ node scripts/build-portable.mjs ../ode-cloud-portable-new
 - 账号字段和私有签名 URL 不写入公共日志、截图、README、测试 fixture、错误全文或发布清单；测试使用虚构账号和链接。
 - ODE_CLOUD_HOME、下载目标、native 私有目录、profile、tasks、sdk、断点文件及日志都应排除出版本和发布包。
 - 不能删除分享访问码处理、URL 嵌入凭据拒绝检查或官方 API 签名，只因为它们名称中出现 password、auth 或 sign。
-- 保留当前~~七平台~~六平台浏览器与迅雷 SMS 的回归保护（~~123 已移除，平台数由七降为六~~）；删除旧代码前先列真实生产调用及测试调用，避免把不同用途的重复 helper 当成死代码。
+- 保留当前七平台浏览器登录、迅雷 SMS 与光鸭公开分享的回归保护；删除代码前先检查生产与测试调用。

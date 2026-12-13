@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { safeSharePath } from '../lib/game-share.mjs';
 
-export const PLATFORMS = Object.freeze(['xunlei', 'quark', 'tianyi', 'yidong', 'baidu', '115']);
+export const PLATFORMS = Object.freeze(['xunlei', 'quark', 'tianyi', 'yidong', 'baidu', '115', 'uc']);
 const schemas = {
   login: ['browser', 'sms'],
   logout: [], status: ['verify'], whoami: [],

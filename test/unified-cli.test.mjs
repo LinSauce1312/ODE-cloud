@@ -10,7 +10,7 @@ const urls = {
   xunlei: 'https://pan.xunlei.com/s/example', quark: 'https://pan.quark.cn/s/example',
   '115': 'https://115.com/s/swexample',
   tianyi: 'https://cloud.189.cn/t/ABC', yidong: 'https://yun.139.com/shareweb/#/w/i/share1',
-  baidu: 'https://pan.baidu.com/share/init?surl=example&pwd=nc1i',
+  baidu: 'https://pan.baidu.com/share/init?surl=example&pwd=nc1i', uc: 'https://drive.uc.cn/s/example',
 };
 const silent = () => {};
 const withPassword = (url, platform, password = 'abcd') => {
@@ -25,6 +25,7 @@ test('仅 --help 和命令 --help 展示统一帮助', async () => {
     await run(argv, { output: value => { output = value; } });
     assert.equal(output, HELP);
     assert.match(output, /115/);
+    assert.match(output, /\buc\b/);
     assert.match(output, /--output/);
     assert.doesNotMatch(output, /share\|ls|direct\|dl|--password|--only|--no-check|--jobs/);
   }
@@ -58,14 +59,14 @@ test('无效命令和参数在访问服务之前拒绝', async () => {
   const services = new Proxy({}, { get() { calls += 1; throw new Error('service must not be called'); } });
   const invalid = [
     ['unknown'], ['-h'], ['help'], ['ls', urls.quark], ['dl', 'https://example.test/a', '--output', 'a.zip'],
-    ['login', 'unknown'], ['login', '115', '--sms', '13800138000'], ['login', 'xunlei', '--sms', 'invalid'],
+    ['login', 'unknown'], ['login', 'pan123'], ['login', 'uc', '--sms', '13800138000'], ['login', '115', '--sms', '13800138000'], ['login', 'xunlei', '--sms', 'invalid'],
     ['login', 'xunlei', '--sms', '13800138000', '--user', 'account'],
     ['login', 'xunlei', '--user', 'account'], ['get', urls['115']], ['get', urls['115'], 'target'],
     ['get', urls['115'], 'target', '--output', 'other'], ['get', urls['115'], '--output'],
     ['get', urls['115'], '--output', ''], ['get', urls['115'], '--output', 'target', '--workers', '0'],
     ['get', urls['115'], '--output', 'target', '--workers', '33'], ['get', urls['115'], '--output', 'target', '--chunk', '0'],
     ['get', urls['115'], '--output', 'target', '--chunk', '1.5'], ['get', urls['115'], '--output', 'target', '--chunk', '9007199254740992'],
-    ['get', urls.quark, '--output', 'target', '--engine', 'sdk'], ['get', urls.xunlei, '--output', 'target', '--engine', 'other'],
+    ['get', urls.quark, '--output', 'target', '--engine', 'sdk'], ['get', urls.uc, '--output', 'target', '--engine', 'sdk'], ['get', urls.xunlei, '--output', 'target', '--engine', 'other'],
     ['get', urls.xunlei, '--output', 'target', '--engine', 'sdk', '--workers', '8'],
     ['get', urls.xunlei, '--output', 'target', '--engine', 'sdk', '--chunk', '2'],
     ['get', urls['115'], '--output', 'target', '--file', '../escape'], ['get', urls['115'], '--output', 'target', '--file', '/absolute'],
@@ -94,11 +95,11 @@ test('无效命令和参数在访问服务之前拒绝', async () => {
   assert.equal(calls, 0);
 });
 
-test('status all 在线验证全部六平台', async () => {
+test('status all 在线验证全部七个平台', async () => {
   const calls = [];
   const result = await run(['status', 'all'], { services: { status: async (platform, options) => { calls.push([platform, options.verify]); return { platform }; } }, output: silent });
   assert.deepEqual(calls.map(value => value[0]), PLATFORMS);
-  assert.equal(result.length, 6);
+  assert.equal(result.length, 7);
   assert.ok(calls.every(value => value[1] === true));
 });
 
@@ -217,7 +218,7 @@ test('browser login supports every platform and xunlei sms remains the only dire
     await run(['login', platform, '--browser', 'browser.exe'], { services, output: silent });
   }
   await run(['login', 'xunlei', '--sms', '13800138000'], { services, output: silent });
-  assert.equal(calls.length, 19);
+  assert.equal(calls.length, 22);
   assert.ok(calls.some(([platform, options]) => platform === '115' && options.browser === true));
   assert.equal(calls.at(-1)[1].sms, '13800138000');
 });
@@ -238,7 +239,7 @@ test('logout requires and forwards every explicit platform', async () => {
 });
 
 
-test('whoami 转发六平台，direct 仅用严格 output/http/workers/chunk 参数', async () => {
+test('whoami 转发登录平台，direct 仅用严格 output/http/workers/chunk 参数', async () => {
   const accounts = [];
   const calls = [];
   const services = {
@@ -347,6 +348,39 @@ test('link 拒绝百度下载链接并脱敏失败错误', async () => {
     assert.doesNotMatch(error.message, /secret|https:/);
     return true;
   });
+});
+
+test('UC 的分享解析、取链及下载都要求账号；百度没有游客降级', async () => {
+  const calls = [];
+  const noAccount = createServices({
+    loadCloudCredential: async (platform) => { calls.push(platform); return null; },
+    openUcShare: async () => assert.fail('UC guest fallback'),
+    openBaiduShare: async () => assert.fail('Baidu guest fallback'),
+  });
+  for (const [command, args] of [['share', []], ['link', []], ['get', ['--output', 'target']]]) {
+    await assert.rejects(run([command, urls.uc, ...args], { services: noAccount, output: silent }), /login uc/);
+  }
+  await assert.rejects(run(['share', urls.baidu], { services: noAccount, output: silent }), /login baidu/);
+  assert.deepEqual(calls, ['uc', 'uc', 'uc', 'baidu']);
+  for (const url of [urls.uc, 'https://fast.uc.cn/s/example']) {
+    assert.equal(prepareShare(url).platform, 'uc');
+    await assert.rejects(run(['direct', url, '--output', 'target.bin'], { services: noAccount, output: silent }), /请使用 get/);
+  }
+  assert.throws(() => prepareShare('https://drive.uc.cn.evil.test/s/example'), /无法识别/);
+  assert.throws(() => prepareShare('https://www.123pan.com/s/example'), /无法识别/);
+
+  const cookie = { cookie: 'BDUSS=fixture' };
+  let attempts = 0;
+  const expiredBaidu = createServices({
+    loadCloudCredential: async () => cookie,
+    openBaiduShare: async (_raw, saved) => {
+      assert.equal(saved, cookie);
+      attempts++;
+      throw new Error('百度分享要求重新认证');
+    },
+  });
+  await assert.rejects(run(['share', urls.baidu], { services: expiredBaidu, output: silent }), /重新认证/);
+  assert.equal(attempts, 1);
 });
 
 test('光鸭按分享域名走无账号分支，share/link 都不读取任何账号凭据', async () => {

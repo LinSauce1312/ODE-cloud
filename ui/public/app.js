@@ -32,13 +32,7 @@
     info: 'info',
   };
 
-  const VIEW_INFO = {
-    dashboard: { eyebrow: '工作台', title: '下载控制台' },
-    accounts: { eyebrow: '连接', title: '账号与平台' },
-    parse: { eyebrow: '解析', title: '分享解析' },
-    jobs: { eyebrow: '传输', title: '下载任务' },
-    settings: { eyebrow: '系统', title: '偏好设置' },
-  };
+  const VIEWS = new Set(['parse', 'jobs', 'accounts', 'settings']);
 
   const THEME_KEY = 'ode-theme';
   const PREFS_KEY = 'ode-ui-prefs';
@@ -48,20 +42,16 @@
     accounts: [],
     accountsLoaded: false,
     accountsBusy: false,
-    jobs: [],
+    accountsError: '',
     downloadJobs: [],
-    activeDownloads: 0,
     jobsBusy: false,
     jobsTimer: null,
-    jobsUpdatedAt: null,
-    statsAt: null,
-    view: 'dashboard',
+    view: 'parse',
     share: null,
     fileQuery: '',
-    fileSearchTimer: null,
     links: null,
     linksRequest: 0,
-    prefs: { target: '', engine: 'http', workers: 8, chunk: '' },
+    prefs: { target: '', workers: 8, chunk: '' },
     sdk: null,
     sdkBusy: false,
     loginPlatform: null,
@@ -72,8 +62,6 @@
     loginNotified: null,
     sms: { loginId: null, timer: null, cooldownUntil: 0 },
     theme: 'dark',
-    serverOnline: true,
-    topRefreshBusy: false,
   };
 
   function escapeHTML(value) {
@@ -132,19 +120,6 @@
       minute: '2-digit',
       hour12: false,
     });
-  }
-
-  function relativeTime(iso) {
-    if (!iso) return '刚刚';
-    const timestamp = new Date(iso).getTime();
-    if (!Number.isFinite(timestamp)) return '刚刚';
-    const elapsed = Math.max(0, Date.now() - timestamp);
-    if (elapsed < 20_000) return '刚刚';
-    if (elapsed < 60_000) return `${Math.floor(elapsed / 1000)} 秒前`;
-    if (elapsed < 3_600_000) return `${Math.floor(elapsed / 60_000)} 分钟前`;
-    if (elapsed < 86_400_000) return `${Math.floor(elapsed / 3_600_000)} 小时前`;
-    if (elapsed < 7 * 86_400_000) return `${Math.floor(elapsed / 86_400_000)} 天前`;
-    return formatAbsolute(iso);
   }
 
   function formatCount(value) {
@@ -266,103 +241,21 @@
 
     const toast = document.createElement('div');
     toast.className = `toast ${type}`;
-    toast.style.setProperty('--toast-duration', `${Math.max(1200, duration)}ms`);
     toast.innerHTML = `
       <div class="toast-icon">${icon(TOAST_ICONS[type] || 'info')}</div>
       <div class="toast-copy"><strong></strong><p></p></div>
-      <button class="toast-close" type="button" aria-label="关闭提示">${icon('x')}</button>
-      <div class="toast-progress" aria-hidden="true"></div>`;
+      <button class="toast-close" type="button" aria-label="关闭提示">${icon('x')}</button>`;
     toast.querySelector('.toast-copy strong').textContent = title;
     const copy = toast.querySelector('.toast-copy p');
     if (message) copy.textContent = message;
     else copy.remove();
 
-    let removed = false;
-    const remove = () => {
-      if (removed || !toast.isConnected) return;
-      removed = true;
-      toast.classList.add('is-leaving');
-      setTimeout(() => toast.remove(), 240);
-    };
-
-    toast.querySelector('.toast-close').addEventListener('click', remove);
+    const timer = setTimeout(() => toast.remove(), Math.max(1200, duration));
+    toast.querySelector('.toast-close').addEventListener('click', () => {
+      clearTimeout(timer);
+      toast.remove();
+    });
     stack.append(toast);
-    setTimeout(remove, Math.max(1200, duration));
-  }
-
-  /* ----------------------------------------------------------------------- */
-  /* tooltip                                                                 */
-  /* ----------------------------------------------------------------------- */
-
-  let tooltipTrigger = null;
-
-  function showTooltip(trigger) {
-    const tooltip = $('#tooltip');
-    const text = trigger?.getAttribute('data-tip');
-    if (!tooltip || !text) return;
-    tooltipTrigger = trigger;
-    tooltip.textContent = text;
-    tooltip.classList.add('is-visible');
-
-    const rect = trigger.getBoundingClientRect();
-    const margin = 8;
-    const gap = 9;
-    const width = tooltip.offsetWidth;
-    const height = tooltip.offsetHeight;
-    let left = rect.left + rect.width / 2 - width / 2;
-    left = Math.max(margin, Math.min(left, window.innerWidth - width - margin));
-    let top = rect.top - height - gap;
-    if (top < margin) top = rect.bottom + gap;
-    tooltip.style.left = `${Math.round(left)}px`;
-    tooltip.style.top = `${Math.round(top)}px`;
-  }
-
-  function hideTooltip() {
-    tooltipTrigger = null;
-    $('#tooltip')?.classList.remove('is-visible');
-  }
-
-  function initTooltips() {
-    document.addEventListener('pointerover', (event) => {
-      const trigger = event.target.closest?.('[data-tip]');
-      if (trigger && trigger !== tooltipTrigger) showTooltip(trigger);
-    });
-    document.addEventListener('pointerout', (event) => {
-      if (!tooltipTrigger) return;
-      if (!event.relatedTarget || !tooltipTrigger.contains(event.relatedTarget)) hideTooltip();
-    });
-    document.addEventListener('focusin', (event) => {
-      const trigger = event.target.closest?.('[data-tip]');
-      if (trigger) showTooltip(trigger);
-    });
-    document.addEventListener('focusout', (event) => {
-      if (tooltipTrigger && event.target === tooltipTrigger) hideTooltip();
-    });
-    window.addEventListener('scroll', hideTooltip, true);
-    window.addEventListener('resize', hideTooltip);
-  }
-
-  /* ----------------------------------------------------------------------- */
-  /* ripple                                                                  */
-  /* ----------------------------------------------------------------------- */
-
-  function initRipple() {
-    document.addEventListener('pointerdown', (event) => {
-      if (event.button !== 0) return;
-      const target = event.target.closest?.('.btn, .icon-btn');
-      if (!target || target.disabled) return;
-      const rect = target.getBoundingClientRect();
-      if (!rect.width || !rect.height) return;
-      const size = Math.max(rect.width, rect.height) * 2.2;
-      const ripple = document.createElement('span');
-      ripple.className = 'ripple';
-      ripple.style.width = `${size}px`;
-      ripple.style.height = `${size}px`;
-      ripple.style.left = `${event.clientX - rect.left - size / 2}px`;
-      ripple.style.top = `${event.clientY - rect.top - size / 2}px`;
-      target.append(ripple);
-      ripple.addEventListener('animationend', () => ripple.remove(), { once: true });
-    });
   }
 
   /* ----------------------------------------------------------------------- */
@@ -445,73 +338,55 @@
   /* theme + navigation + sidebar                                            */
   /* ----------------------------------------------------------------------- */
 
-  function applyTheme(theme, announce = false) {
-    const next = theme === 'light' ? 'light' : 'dark';
-    state.theme = next;
-    document.documentElement.dataset.theme = next;
-    const button = $('#theme-btn');
-    if (button) {
-      button.setAttribute('aria-pressed', String(next === 'light'));
-      button.setAttribute('aria-label', next === 'light' ? '切换到深色主题' : '切换到浅色主题');
-    }
-    const settingsButton = $('#settings-theme');
-    if (settingsButton) settingsButton.textContent = next === 'light' ? '切换到深色' : '切换到浅色';
-    if (announce) {
-      showToast('主题已切换', next === 'light' ? '现在是浅色主题。' : '现在是深色主题。', 'success');
-    }
-  }
-
-  function toggleTheme(announce = true) {
-    const next = state.theme === 'light' ? 'dark' : 'light';
-    applyTheme(next, announce);
-    safeStorageSet(THEME_KEY, next);
-  }
-
   function initTheme() {
     const stored = safeStorageGet(THEME_KEY);
-    applyTheme(stored === 'light' ? 'light' : 'dark', false);
-    $('#theme-btn')?.addEventListener('click', () => toggleTheme(true));
-    $('#settings-theme')?.addEventListener('click', () => toggleTheme(true));
+    const preferred = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    const apply = (theme) => {
+      state.theme = theme;
+      document.documentElement.dataset.theme = theme;
+      setText('#settings-theme', theme === 'light' ? '切换到深色' : '切换到浅色');
+    };
+    apply(stored === 'dark' || stored === 'light' ? stored : preferred);
+    $('#settings-theme')?.addEventListener('click', () => {
+      const next = state.theme === 'dark' ? 'light' : 'dark';
+      apply(next);
+      safeStorageSet(THEME_KEY, next);
+    });
   }
 
-  function navigate(view, { replace = true, scroll = true } = {}) {
-    const next = VIEW_INFO[view] ? view : 'dashboard';
+  function navigate(view, { historyMode = 'push', scroll = true } = {}) {
+    const next = VIEWS.has(view) ? view : 'parse';
     state.view = next;
-
-    for (const section of $$('.view')) {
-      const active = section.dataset.view === next;
-      section.classList.toggle('is-active', active);
-      section.hidden = !active;
-    }
-    for (const item of $$('[data-nav].nav-item')) {
+    for (const section of $$('.view')) section.hidden = section.dataset.view !== next;
+    for (const item of $$('.nav-item')) {
       const active = item.dataset.nav === next;
       item.classList.toggle('is-active', active);
       if (active) item.setAttribute('aria-current', 'page');
       else item.removeAttribute('aria-current');
     }
-
-    setText('#page-eyebrow', VIEW_INFO[next].eyebrow);
-    setText('#page-title', VIEW_INFO[next].title);
-
-    if (replace && location.hash !== `#${next}`) {
-      history.replaceState(null, '', `#${next}`);
+    if (historyMode && location.hash !== `#${next}`) {
+      if (historyMode === 'replace') history.replaceState(null, '', `#${next}`);
+      else history.pushState(null, '', `#${next}`);
     }
-    if (scroll) window.scrollTo({ top: 0, behavior: 'smooth' });
-
-    if (next === 'jobs') refreshJobs({ silent: true });
-    if (next === 'accounts' && !state.accountsLoaded && !state.accountsBusy) refreshAccounts({ silent: true });
+    if (scroll) window.scrollTo(0, 0);
+    if (next === 'jobs') refreshJobs();
+    if (next === 'accounts' && (!state.accountsLoaded || state.accountsError)) refreshAccounts();
   }
 
   function initNavigation() {
     document.addEventListener('click', (event) => {
       const link = event.target.closest?.('[data-nav]');
-      if (!link || link.disabled) return;
+      if (!link || link.disabled || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
       navigate(link.dataset.nav);
+      const heading = $(`[data-view="${state.view}"] h1`);
+      heading?.setAttribute('tabindex', '-1');
+      heading?.focus({ preventScroll: true });
     });
     window.addEventListener('hashchange', () => {
-      const view = location.hash.replace(/^#/, '');
-      if (VIEW_INFO[view] && view !== state.view) navigate(view, { replace: false, scroll: false });
+      const view = location.hash.slice(1);
+      if (view === 'main-content') return;
+      navigate(view, { historyMode: VIEWS.has(view) ? null : 'replace' });
     });
   }
 
@@ -524,187 +399,81 @@
   }
 
   function accountStatusInfo(account) {
-    if (!account) return { label: '未知', cls: '', tone: 'muted' };
-    if (account.error) return { label: '读取失败', cls: 'err', tone: 'danger' };
-    if (!account.saved) return { label: '未登录', cls: '', tone: 'muted' };
-    if (account.verified === true) return { label: '已连接', cls: 'ok', tone: 'success' };
-    if (account.verified === false) return { label: '会话失效', cls: 'err', tone: 'danger' };
-    return { label: '已保存', cls: 'warn', tone: 'warning' };
+    if (!account) {
+      return { label: state.accountsBusy && !state.accountsLoaded ? '读取中' : '未校验', cls: '' };
+    }
+    if (account.error) return { label: '读取失败', cls: 'err' };
+    if (!account.saved) return { label: '未登录', cls: '' };
+    if (account.verified === true) return { label: '校验通过', cls: 'ok' };
+    if (account.verified === false) return { label: '校验未通过', cls: 'err' };
+    return { label: '已保存 · 未校验', cls: '' };
   }
 
   function accountDisplayName(account) {
     const identity = account?.account;
-    if (identity && typeof identity === 'object') {
-      const value = identity.nickname || identity.nickName || identity.Nickname
-        || identity.name || identity.username || identity.userName || identity.user_name
-        || identity.displayName || identity.phone || identity.email || identity.mobile
-        || identity.uid || identity.userId || identity.id;
-      if (value !== undefined && value !== null && String(value).trim()) return String(value);
-    }
-    return account?.saved ? '本机会话已保存，未返回公开资料' : '尚未登录';
+    if (!identity || typeof identity !== 'object') return '';
+    return identity.nickname || identity.nickName || identity.Nickname
+      || identity.name || identity.username || identity.userName || identity.user_name
+      || identity.displayName || identity.phone || identity.email || identity.mobile
+      || identity.uid || identity.userId || identity.id || '';
   }
 
   function renderAccountCards() {
     const grid = $('#accounts-grid');
     if (!grid || !state.meta) return;
-    const loginPlatforms = state.meta.platforms.filter((platform) => platform.login);
-    grid.setAttribute('aria-busy', String(!state.accountsLoaded));
-
-    // 账号状态还在读取时也先渲染可操作的账号卡：
-    // 既避免页面出现大片骨架，也让用户不必等 whoami 校验完成才能打开登录。
-    if (!state.accountsLoaded) {
-      grid.innerHTML = loginPlatforms.map((platform) => `
-        <article class="account-card is-checking" style="--tint:${escapeHTML(platform.color)}">
-          <div class="account-top">
-            <span class="account-logo">${escapeHTML(platform.short.slice(0, 1))}</span>
-            <div class="account-name">
-              <strong>${escapeHTML(platform.name)}</strong>
-              <span>${escapeHTML(platform.id)} · ${escapeHTML(platform.note || '')}</span>
-            </div>
-            <span class="account-status"><i></i>检查中</span>
-          </div>
-          <div class="account-body">
-            <div class="account-user">${icon('users')}<span>正在读取本机会话…</span></div>
-            <div class="account-meta"><span><b>校验</b>正在校验</span><span><b>会话</b>读取中</span></div>
-          </div>
-          <div class="account-actions">
-            <button class="btn btn-secondary" type="button" data-account-action="login" data-platform="${platform.id}">${icon('key')}登录</button>
-          </div>
-          <p class="account-note">${escapeHTML(platform.link === false ? '仅支持查看文件列表，不提供转存、直链或下载。' : platform.note || '')}</p>
-        </article>`).join('');
-      return;
-    }
-    if (!state.accounts.length) {
-      grid.innerHTML = `
-        <div class="panel empty-state" style="grid-column:1/-1">
-          <div class="empty-icon">${icon('alert')}</div>
-          <h3>无法读取账号状态</h3>
-          <p>本地服务可能暂时不可用，请稍后重试。</p>
-          <button class="btn btn-ghost btn-sm" type="button" data-account-retry>重新读取</button>
-        </div>`;
-      return;
-    }
-
-    grid.innerHTML = loginPlatforms.map((platform) => {
+    const focused = grid.contains(document.activeElement) ? document.activeElement.dataset : null;
+    grid.innerHTML = state.meta.platforms.filter((platform) => platform.login).map((platform) => {
       const account = accountFor(platform.id);
       const status = accountStatusInfo(account);
-      const saved = Boolean(account?.saved);
-      const identity = accountDisplayName(account);
-      const captured = account?.capturedAt ? `捕获于 ${formatAbsolute(account.capturedAt)}` : (saved ? '捕获时间未知' : '未保存会话');
-      const verified = account?.verified === true ? '官方校验通过'
-        : account?.verified === false ? '官方校验失败'
-          : saved ? '未做在线校验' : '—';
-      const actions = saved
-        ? `<button class="btn btn-ghost" type="button" data-account-action="view" data-platform="${platform.id}">详情</button>
-           <button class="btn btn-secondary" type="button" data-account-action="login" data-platform="${platform.id}">重新登录</button>
-           <button class="btn btn-ghost icon-only" type="button" data-account-action="logout" data-platform="${platform.id}" aria-label="退出 ${escapeHTML(platform.name)}" data-tip="退出并清除本机会话">${icon('logout')}</button>`
-        : `<button class="btn btn-secondary" type="button" data-account-action="login" data-platform="${platform.id}">${icon('key')}登录</button>`;
-
+      const platformId = escapeHTML(platform.id);
+      const actions = account?.saved
+        ? `<button class="btn btn-quiet" type="button" data-account-action="view" data-platform="${platformId}">详情</button>
+           <button class="btn btn-ghost" type="button" data-account-action="login" data-platform="${platformId}">重新登录</button>
+           <button class="btn btn-quiet" type="button" data-account-action="logout" data-platform="${platformId}">退出</button>`
+        : `<button class="btn btn-ghost" type="button" data-account-action="login" data-platform="${platformId}">登录</button>`;
+      const note = platform.link === false ? '仅支持查看文件列表' : '';
+      const identity = [accountDisplayName(account), note].filter(Boolean).join(' · ');
       return `
-        <article class="account-card" style="--tint:${escapeHTML(platform.color)}">
-          <div class="account-top">
-            <span class="account-logo">${escapeHTML(platform.short.slice(0, 1))}</span>
-            <div class="account-name">
-              <strong>${escapeHTML(platform.name)}</strong>
-              <span>${escapeHTML(platform.id)} · ${escapeHTML(platform.note || '')}</span>
-            </div>
-            <span class="account-status ${status.cls}"><i></i>${status.label}</span>
-          </div>
-          <div class="account-body">
-            <div class="account-user">${icon('users')}<span>${escapeHTML(identity)}</span></div>
-            <div class="account-meta"><span><b>校验</b>${escapeHTML(verified)}</span><span><b>会话</b>${escapeHTML(captured)}</span></div>
+        <article class="account-card">
+          <span class="account-logo" aria-hidden="true">${escapeHTML(platform.short.slice(0, 1))}</span>
+          <div class="account-name"><h2>${escapeHTML(platform.name)}</h2>
+            ${identity ? `<p>${escapeHTML(identity)}</p>` : ''}
             ${account?.error ? `<p class="account-error">${escapeHTML(account.error)}</p>` : ''}
           </div>
+          <span class="account-status ${status.cls}">${status.label}</span>
           <div class="account-actions">${actions}</div>
-          <p class="account-note">${escapeHTML(platform.link === false ? '仅支持查看文件列表，不提供转存、直链或下载。' : platform.note || '')}</p>
         </article>`;
     }).join('');
-  }
-
-  function renderAccountStrip() {
-    const strip = $('#dashboard-account-strip');
-    if (!strip) return;
-    if (!state.accountsLoaded) {
-      strip.innerHTML = '<span class="mini-dot"></span><span>正在读取本机会话…</span>';
-      return;
+    if (focused?.platform) {
+      const actions = $$('[data-account-action]', grid).filter((button) => button.dataset.platform === focused.platform);
+      (actions.find((button) => button.dataset.accountAction === focused.accountAction) || actions[0])?.focus({ preventScroll: true });
     }
-    const saved = state.accounts.filter((account) => account.saved).length;
-    const verified = state.accounts.filter((account) => account.verified === true).length;
-    strip.innerHTML = `<span class="mini-dot" style="opacity:${saved ? 1 : 0.35}"></span><span>${saved
-      ? `${saved} 个平台已保存会话 · ${verified} 个通过在线校验`
-      : '还没有已保存的账号，公开分享仍可直接解析。'}</span>`;
   }
 
-  function renderDashboardPlatforms() {
-    const container = $('#dashboard-platforms');
-    if (!container || !state.meta) return;
-    container.innerHTML = state.meta.platforms.map((platform) => {
-      const account = platform.login ? accountFor(platform.id) : null;
-      const connected = platform.guest || Boolean(account?.saved);
-      return `<span class="platform-pill ${connected ? '' : 'is-off'}" style="--c:${escapeHTML(platform.color)}"
-        data-tip="${escapeHTML(platform.note || platform.name)}" data-nav="accounts">
-        <i></i>${escapeHTML(platform.short)}
-      </span>`;
-    }).join('');
-  }
-
-  function updateAccountBadges() {
-    const saved = state.accounts.filter((account) => account.saved).length;
-    setText('#nav-account-count', String(saved));
-  }
-
-  function updateStats() {
-    const saved = state.accounts.filter((account) => account.saved).length;
-    const running = state.downloadJobs.filter((job) => job.state === 'running').length;
-    const shareCount = state.share?.result?.files?.length || 0;
-    let bytes = 0;
-    for (const job of state.downloadJobs) {
-      if (job.state === 'succeeded' && Number.isFinite(job.result?.totalBytes)) bytes += job.result.totalBytes;
-    }
-    setText('#stat-accounts', state.accountsLoaded ? String(saved) : '–');
-    setText('#stat-active', String(running));
-    setText('#stat-files', String(shareCount));
-    setText('#stat-bytes', formatBytes(bytes));
-    setText('#stats-updated', state.statsAt ? `更新于 ${relativeTime(state.statsAt.toISOString())}` : '等待同步');
-    updateAccountBadges();
-    updateJobBadge();
-  }
-
-  async function refreshAccounts({ manual = false, silent = false } = {}) {
+  async function refreshAccounts({ manual = false } = {}) {
     if (state.accountsBusy) return;
     state.accountsBusy = true;
     const button = $('#accounts-refresh');
-    if (button) {
-      button.disabled = true;
-      button.classList.add('is-loading');
-    }
-    if (!state.accountsLoaded) renderAccountCards();
-
+    button?.setAttribute('aria-disabled', 'true');
+    button?.classList.add('is-spinning');
     try {
+      await loadMeta();
+      if (!state.accountsLoaded) renderAccountCards();
       const payload = await api('/api/accounts', { timeout: 35_000 });
       state.accounts = Array.isArray(payload.accounts) ? payload.accounts : [];
       state.accountsLoaded = true;
-      state.statsAt = new Date();
-      renderAccountCards();
-      renderAccountStrip();
-      renderDashboardPlatforms();
-      updateStats();
-      if (manual) {
-        const saved = state.accounts.filter((account) => account.saved).length;
-        showToast('账号状态已刷新', saved ? `${saved} 个平台保存了本机会话。` : '当前没有已保存的平台账号。', 'success');
-      }
+      state.accountsError = '';
+      if (manual) showToast('账号状态已刷新');
     } catch (error) {
-      if (!state.accountsLoaded) {
-        state.accounts = [];
-        renderAccountCards();
-      }
-      if (!silent) showToast('读取账号状态失败', error.message, 'error', 5200);
+      state.accountsError = `无法刷新账号状态：${error.message}${state.accountsLoaded ? '。下方为上次读取的结果。' : ''}`;
     } finally {
       state.accountsBusy = false;
-      if (button) {
-        button.disabled = false;
-        button.classList.remove('is-loading');
-      }
+      button?.removeAttribute('aria-disabled');
+      button?.classList.remove('is-spinning');
+      setText('#accounts-error', state.accountsError);
+      setHidden('#accounts-error', !state.accountsError);
+      if (state.meta) renderAccountCards();
+      else setHidden('#accounts-grid', true);
     }
   }
 
@@ -738,7 +507,7 @@
     try {
       await api(`/api/accounts/${encodeURIComponent(platform)}/logout`, { method: 'POST', body: {}, timeout: 30_000 });
       showToast('已退出平台', `${meta.name} 的本机会话已清除。`, 'success');
-      await refreshAccounts({ silent: true });
+      await refreshAccounts();
     } catch (error) {
       showToast('退出失败', error.message, 'error', 5200);
     } finally {
@@ -774,7 +543,6 @@
     stopSmsCooldown();
 
     setText('#login-logo', meta.short.slice(0, 1));
-    setText('#login-kicker', `CONNECT / ${meta.id.toUpperCase()}`);
     setText('#login-title', `登录 ${meta.name}`);
     setText('#login-status', '正在打开浏览器…');
     setText('#login-events', '');
@@ -865,7 +633,7 @@
       state.loginNotified = id;
       if (job.state === 'succeeded') {
         showToast('登录成功', `${platformName(state.loginPlatform)} 会话已保存。`, 'success', 3600);
-        refreshAccounts({ silent: true });
+        refreshAccounts();
         setTimeout(() => {
           if ($('#login-dialog')?.open) $('#login-dialog').close();
         }, 800);
@@ -1022,7 +790,7 @@
       state.sms.loginId = null;
       showToast('登录成功', '迅雷会话已保存到本机。', 'success');
       $('#login-dialog')?.close();
-      await refreshAccounts({ silent: true });
+      await refreshAccounts();
     } catch (requestError) {
       if (error) {
         error.textContent = requestError.message;
@@ -1042,13 +810,14 @@
     if (job.state === 'running') return '运行中';
     if (job.state === 'succeeded') return '已完成';
     if (job.state === 'failed') return '失败';
-    return job.state || '未知';
+    if (job.state === 'queued') return '排队中';
+    return '未知';
   }
 
   function jobStateIcon(job) {
     if (job.state === 'failed') return 'alert';
     if (job.state === 'succeeded') return 'check-circle';
-    return 'loader';
+    return job.state === 'running' ? 'loader' : 'clock';
   }
 
   function renderJobCard(job) {
@@ -1057,7 +826,7 @@
     const running = job.state === 'running';
     const indeterminate = running && percent === null;
     const platform = platformName(job.platform);
-    const stateClass = running ? 'running' : job.state === 'failed' ? 'failed' : 'succeeded';
+    const stateClass = running ? 'running' : job.state === 'failed' ? 'failed' : job.state === 'succeeded' ? 'succeeded' : '';
     const width = percent === null ? 0 : Math.max(0, Math.min(100, percent));
     const received = progress?.batchReceived || progress?.received || 0;
     const total = progress?.batchTotal || progress?.total || null;
@@ -1088,7 +857,7 @@
           </div>
           <span class="job-state ${stateClass}"><i></i>${jobStateLabel(job)}</span>
         </div>
-        <div class="job-progress">
+        ${running || progress ? `<div class="job-progress">
           <div class="progress-line"><span>${progress?.name ? escapeHTML(progress.name) : (running ? '准备下载…' : '任务状态')}</span><strong>${percent === null ? (running ? '…' : '—') : `${percent}%`}</strong></div>
           <div class="progress-track ${indeterminate ? 'is-indeterminate' : ''}"><i style="width:${width}%"></i></div>
           <div class="progress-meta">
@@ -1096,7 +865,7 @@
             <span>${formatSpeed(progress?.speed || 0)}</span>
             ${progress?.count ? `<span>${progress.index || 0} / ${progress.count} 个文件</span>` : ''}
           </div>
-        </div>
+        </div>` : ''}
         <p class="job-status">${escapeHTML(job.status || '')}</p>
         ${events.length ? `<div class="job-events">${events.map((event) => `<p>${escapeHTML(event.message || '')}</p>`).join('')}</div>` : ''}
         ${job.error ? `<div class="job-error">${escapeHTML(job.error)}</div>` : ''}
@@ -1104,50 +873,21 @@
       </article>`;
   }
 
-  function renderRecentJobs() {
-    const container = $('#recent-jobs');
-    if (!container) return;
-    const recent = state.downloadJobs.slice(0, 4);
-    if (!recent.length) {
-      container.innerHTML = `<div class="empty-inline">${icon('clock')}<span>还没有下载任务</span></div>`;
-      return;
-    }
-    container.innerHTML = recent.map((job) => {
-      const percent = Number.isFinite(job.progress?.percent) ? job.progress.percent : job.state === 'succeeded' ? 100 : 0;
-      return `<div class="recent-job" data-nav="jobs">
-        <span class="recent-icon">${icon(jobStateIcon(job))}</span>
-        <div class="recent-copy"><strong>${escapeHTML(job.label || '下载任务')}</strong><span>${jobStateLabel(job)} · ${relativeTime(job.updatedAt)}</span></div>
-        <div class="mini-progress"><i style="width:${Math.max(0, Math.min(100, percent))}%"></i></div>
-      </div>`;
-    }).join('');
-  }
-
-  function updateJobBadge() {
-    const running = state.downloadJobs.filter((job) => job.state === 'running').length;
-    const badge = $('#nav-job-count');
-    if (badge) {
-      badge.textContent = String(running);
-      badge.hidden = running === 0;
-    }
-    const live = $('#jobs-live');
-    if (live) {
-      live.className = running ? 'status-chip is-busy' : 'status-chip live';
-      live.innerHTML = `<i></i>${running ? `${running} 个运行中` : '空闲'}`;
-    }
-  }
+  let renderedJobMarkup;
 
   function renderJobs() {
-    state.downloadJobs = (state.jobs || []).filter((job) => job.kind === 'download');
     const list = $('#jobs-list');
-    const empty = $('#jobs-empty');
-    if (list) {
-      list.innerHTML = state.downloadJobs.map(renderJobCard).join('');
-      list.hidden = state.downloadJobs.length === 0;
+    const jobs = state.downloadJobs;
+    const markup = jobs.map(renderJobCard).join('');
+    if (list && renderedJobMarkup !== markup) {
+      list.innerHTML = markup;
+      renderedJobMarkup = markup;
     }
-    if (empty) empty.hidden = state.downloadJobs.length > 0;
-    updateJobBadge();
-    renderRecentJobs();
-    updateStats();
+    setHidden('#jobs-list', !jobs.length);
+    setHidden('#jobs-empty', Boolean(jobs.length));
+    const running = jobs.filter((job) => job.state === 'running').length;
+    setText('#nav-job-count', running);
+    setHidden('#nav-job-count', !running);
   }
 
   function scheduleJobsPoll(delay) {
@@ -1159,25 +899,31 @@
         scheduleJobsPoll(5000);
         return;
       }
-      refreshJobs({ silent: true });
+      refreshJobs();
     }, wait);
   }
 
-  async function refreshJobs({ manual = false, silent = false } = {}) {
+  async function refreshJobs() {
     if (state.jobsBusy) return;
     state.jobsBusy = true;
+    const button = $('#jobs-refresh');
+    button?.setAttribute('aria-disabled', 'true');
+    button?.classList.add('is-spinning');
     try {
       const payload = await api('/api/jobs', { timeout: 20_000 });
-      state.jobs = Array.isArray(payload.jobs) ? payload.jobs : [];
-      state.activeDownloads = Number(payload.activeDownloads) || 0;
-      state.jobsUpdatedAt = new Date();
-      state.statsAt = new Date();
+      state.downloadJobs = (Array.isArray(payload.jobs) ? payload.jobs : []).filter((job) => job.kind === 'download');
       renderJobs();
-      if (manual) showToast('任务列表已刷新', `${state.downloadJobs.length} 个下载任务。`, 'success');
+      setHidden('#jobs-feedback', true);
     } catch (error) {
-      if (!silent) showToast('刷新任务失败', error.message, 'error', 5200);
+      const suffix = state.downloadJobs.length ? '。下方为上次读取的结果。' : '';
+      setText('#jobs-feedback', `无法刷新下载任务：${error.message}${suffix}`);
+      setHidden('#jobs-feedback', false);
+      setHidden('#jobs-empty', true);
+      setHidden('#nav-job-count', true);
     } finally {
       state.jobsBusy = false;
+      button?.removeAttribute('aria-disabled');
+      button?.classList.remove('is-spinning');
       scheduleJobsPoll();
     }
   }
@@ -1204,25 +950,32 @@
       parseButton.disabled = busy;
       parseButton.classList.toggle('is-loading', busy);
     }
+    for (const selector of ['#share-input', '#paste-btn', '#clear-share']) {
+      const control = $(selector);
+      if (control) control.disabled = busy;
+    }
+    setText('#parse-btn .btn-label', busy ? '解析中…' : '解析分享');
   }
 
-  async function parseShare(raw, source = 'parse') {
+  async function parseShare(raw) {
+    if ($('#parse-btn')?.disabled) return;
     const value = String(raw || '').trim();
     if (!value) {
       showParseError('请先粘贴网盘分享链接或分享文案');
-      showToast('缺少分享链接', '粘贴链接或整段分享文案后再解析。', 'warn');
       $('#share-input')?.focus();
       return;
     }
     if (value.length > 20_000) {
       showParseError('分享文案超过 20000 个字符');
-      showToast('分享文案过长', '请只保留链接和必要的提取码。', 'warn');
       return;
     }
 
+    state.share = null;
+    setHidden('#share-result', true);
     showParseError('');
     setShareProgress(true);
     try {
+      await loadMeta();
       const payload = await api('/api/share', {
         method: 'POST',
         body: { raw: value },
@@ -1234,19 +987,16 @@
         info: payload.share,
         result: payload.result,
         selected: new Set(files.map((_, index) => index)),
-        parsedAt: new Date(),
       };
       const input = $('#share-input');
       if (input) input.value = value;
 
+      state.fileQuery = '';
+      const search = $('#file-search');
+      if (search) search.value = '';
       renderShare();
-      updateStats();
-      state.statsAt = new Date();
-      updateStats();
-      showToast('解析完成', `${formatCount(files.length)} 个文件 · ${formatBytes(payload.result?.totalBytes)}`, 'success');
     } catch (error) {
       showParseError(error.message);
-      showToast('解析失败', error.message, 'error', 6200);
     } finally {
       setShareProgress(false);
     }
@@ -1258,22 +1008,12 @@
     const result = share.result || {};
     const files = Array.isArray(result.files) ? result.files : [];
     const meta = platformMeta(result.platform || share.info?.platform);
-    const platform = meta || { id: result.platform || 'share', name: result.platform || '分享', short: '?', color: '#59b8ff', note: '', guest: false, link: true, download: true };
+    const platform = meta || { name: result.platform || '分享' };
 
     setHidden('#share-result', false);
-    setHidden('#parse-placeholder', true);
     setHidden('#parse-error', true);
 
-    const platformBox = $('#share-platform');
-    if (platformBox) {
-      platformBox.innerHTML = `<span class="platform-logo" style="background:${escapeHTML(platform.color)}1f;color:${escapeHTML(platform.color)}">${escapeHTML(platform.short.slice(0, 1))}</span>
-        <div><p class="eyebrow">PARSED SHARE</p><h3>${escapeHTML(platform.name)}</h3><span id="share-platform-note" class="muted">${escapeHTML(platform.note || '')}</span></div>`;
-    }
-    setText('#share-count', formatCount(files.length));
-    setText('#share-size', formatBytes(result.totalBytes));
-    setText('#meta-platform', platform.name);
-    setText('#meta-kind', platform.guest ? '游客分享' : platform.link === false ? '文件列表' : '账号分享');
-    setText('#meta-time', formatAbsolute(share.parsedAt.toISOString()));
+    setText('#share-summary', `${platform.name} · ${formatCount(files.length)} 个文件 · ${formatBytes(result.totalBytes)}`);
 
     const limit = $('#platform-limit');
     if (limit) {
@@ -1299,7 +1039,6 @@
     }
 
     renderFiles();
-    updateSelectionUI();
   }
 
   function fileMatches(file, query) {
@@ -1348,7 +1087,8 @@
     const empty = $('#file-empty');
     if (table) table.hidden = visible.length === 0;
     if (empty) empty.hidden = visible.length > 0;
-    setText('#file-visible-count', `显示 ${formatCount(visible.length)} / ${formatCount(files.length)}`);
+    setText('#file-empty-message', files.length ? '没有与筛选条件匹配的文件。' : '这个分享没有可用文件。');
+    setHidden('#file-empty-reset', !files.length);
 
     updateSelectionUI();
   }
@@ -1359,13 +1099,6 @@
     const selected = state.share.selected;
     const selectedIndices = [...selected].filter((index) => index >= 0 && index < files.length);
     const size = selectedIndices.reduce((sum, index) => sum + (Number(files[index]?.sizeBytes) || 0), 0);
-    const effectiveCount = selectedIndices.length || files.length;
-
-    setText('#share-selected-count', formatCount(selectedIndices.length));
-    setText('#selection-count', formatCount(selectedIndices.length));
-    setText('#selection-size', formatBytes(size));
-    setHidden('#selection-bar', selectedIndices.length === 0);
-
     const visible = visibleFileIndices();
     const selectedVisible = visible.filter((index) => selected.has(index)).length;
     const selectAll = $('#select-all-files');
@@ -1375,30 +1108,14 @@
       selectAll.indeterminate = selectedVisible > 0 && selectedVisible < visible.length;
     }
 
-    const meta = platformMeta(state.share.result?.platform);
-    const canLink = meta?.link !== false;
-    const canDownload = meta?.download !== false;
-    const hasFiles = files.length > 0;
+    const meta = platformMeta(state.share.result?.platform || state.share.info?.platform);
     const exportButton = $('#export-open');
     const downloadButton = $('#download-open');
-    const selectionButton = $('#selection-download');
-    if (exportButton) exportButton.disabled = !hasFiles || !canLink;
-    if (downloadButton) downloadButton.disabled = !hasFiles || !canDownload;
-    if (selectionButton) selectionButton.disabled = !hasFiles || !canDownload;
-
-    const copy = $('#action-copy');
-    if (copy) {
-      if (!hasFiles) copy.textContent = '这个分享中没有可用文件。';
-      else if (!selectedIndices.length) copy.textContent = `未单独选择文件，将使用全部 ${formatCount(files.length)} 个文件。`;
-      else copy.textContent = `已选择 ${formatCount(selectedIndices.length)} 个文件，共 ${formatBytes(size)}。`;
-    }
-
-    // Keep the total count meaningful even if a filter hides some rows.
-    setText('#selection-count', formatCount(selectedIndices.length || 0));
-    if (effectiveCount && !selectedIndices.length) {
-      setText('#selection-count', formatCount(files.length));
-      setText('#selection-size', formatBytes(files.reduce((sum, file) => sum + (Number(file.sizeBytes) || 0), 0)));
-    }
+    if (exportButton) exportButton.disabled = !selectedIndices.length || meta?.link === false;
+    if (downloadButton) downloadButton.disabled = !selectedIndices.length || meta?.download === false;
+    setText('#action-copy', selectedIndices.length
+      ? `已选 ${formatCount(selectedIndices.length)} 个 · ${formatBytes(size)}`
+      : '未选择文件');
   }
 
   function toggleFile(index) {
@@ -1429,26 +1146,20 @@
     if (input) input.value = '';
     showParseError('');
     setHidden('#share-result', true);
-    setHidden('#parse-placeholder', false);
-    setHidden('#selection-bar', true);
-    setText('#file-visible-count', '');
-    updateStats();
-    showToast('已清空解析结果', '可以粘贴另一个分享链接。', 'info', 2600);
+    $('#share-input')?.focus();
   }
 
   function effectiveFileNames() {
     const files = state.share?.result?.files || [];
     if (!files.length) return [];
     const selected = [...state.share.selected].filter((index) => index >= 0 && index < files.length).sort((a, b) => a - b);
-    const indices = selected.length ? selected : files.map((_, index) => index);
-    return indices.map((index) => files[index]?.name).filter(Boolean);
+    return selected.map((index) => files[index]?.name).filter(Boolean);
   }
 
   function effectiveSize() {
     const files = state.share?.result?.files || [];
     const selected = [...state.share.selected].filter((index) => index >= 0 && index < files.length);
-    const indices = selected.length ? selected : files.map((_, index) => index);
-    return indices.reduce((sum, index) => sum + (Number(files[index]?.sizeBytes) || 0), 0);
+    return selected.reduce((sum, index) => sum + (Number(files[index]?.sizeBytes) || 0), 0);
   }
 
   /* ----------------------------------------------------------------------- */
@@ -1578,7 +1289,7 @@
     return Boolean(sdk?.supported && sdk?.available);
   }
 
-  /** 把 SDK 组件目录、文件是否存在同步到偏好设置和下载弹窗。 */
+  /** 同步设置页和下载弹窗中的 SDK 检测状态。 */
   function renderSdkStatus(sdk = sdkData()) {
     if (sdk) state.sdk = sdk;
     const status = $('#sdk-status');
@@ -1592,56 +1303,34 @@
           ? '当前平台不支持'
           : sdk.available
             ? '组件已就绪'
-            : '缺少组件';
+            : '组件未就绪';
     }
-    const currentDir = $('#sdk-current-dir');
-    if (currentDir) currentDir.textContent = sdk?.dir || '—';
-    const hint = $('#sdk-current-hint');
-    if (hint) {
-      if (!sdk) hint.textContent = '正在读取 SDK 配置…';
-      else if (!sdk.supported) hint.textContent = `当前为 ${sdk.platform}/${sdk.arch}；迅雷 SDK 仅提供 Windows x64 组件。`;
-      else if (sdk.available) hint.textContent = `已找到 ${sdk.files.join(' 与 ')}。组件能否被当前 Node 加载，将在首次使用 SDK 下载时验证。`;
-      else hint.textContent = `目录中缺少 ${sdk.files.join(' 或 ')}；点击“下载 SDK”获取组件。`;
-    }
-    const checked = $('#sdk-checked-at');
-    if (checked) {
-      checked.textContent = sdk ? `检查于 ${new Date().toLocaleTimeString('zh-CN', { hour12: false })}` : '';
-    }
+    const installButton = $('#sdk-install-open');
+    if (installButton) installButton.disabled = !sdk?.supported;
     updateSdkDownloadNote();
   }
 
-  /** SDK 引擎被选中时显示组件状态；未就绪则禁止启动并提供设置入口。 */
-  function updateSdkDownloadNote() {
-    const note = $('#download-sdk-note');
-    if (!note) return;
-    const engine = $('#download-engine')?.value;
-    const visible = engine === 'sdk';
-    note.hidden = !visible;
-    const start = $('#download-start');
-    if (!visible) {
-      note.classList.remove('is-ready');
-      if (start && !start.classList.contains('is-loading')) start.disabled = false;
-      return;
-    }
-    const sdk = sdkData();
-    const ready = sdkReady();
-    note.classList.toggle('is-ready', ready);
-    setText('#download-sdk-title', ready ? '迅雷 SDK 已就绪' : '迅雷 SDK 组件未就绪');
-    if (ready) {
-      setText('#download-sdk-text', `将使用 ${sdk.dir} 中的组件下载；并发与分片由 SDK 自行调度。`);
-    } else if (!sdk) {
-      setText('#download-sdk-text', '正在读取组件配置，请稍候。');
-    } else if (!sdk.supported) {
-      setText('#download-sdk-text', `当前平台 ${sdk.platform}/${sdk.arch} 不支持迅雷 SDK，请改用 HTTP 引擎。`);
-    } else {
-      setText('#download-sdk-text', `目录 ${sdk.dir || '未设置'} 缺少 ${sdk.files.join(' 或 ')}，可点击“下载 SDK”自动获取。`);
-    }
-    const settingsButton = $('#download-sdk-settings');
-    if (settingsButton) settingsButton.hidden = ready;
-    if (start && !start.classList.contains('is-loading')) start.disabled = !ready;
+  function isXunleiDownload() {
+    return state.share?.result?.platform === 'xunlei';
   }
 
-  async function refreshSdk({ silent = false } = {}) {
+  function downloadEngine() {
+    return isXunleiDownload() && $('#download-engine')?.value === 'sdk' ? 'sdk' : 'http';
+  }
+
+  function updateSdkDownloadNote() {
+    const sdk = sdkData();
+    const needsSdk = downloadEngine() === 'sdk' && !sdkReady();
+    setHidden('#download-sdk-note', !needsSdk);
+    if (needsSdk) {
+      setText('#download-sdk-title', sdk?.supported === false ? '当前平台不支持迅雷 SDK' : '迅雷 SDK 组件未就绪');
+      setHidden('#download-sdk-settings', !sdk?.supported);
+    }
+    const start = $('#download-start');
+    if (start && !start.classList.contains('is-loading')) start.disabled = needsSdk;
+  }
+
+  async function refreshSdk() {
     if (state.sdkBusy) return;
     state.sdkBusy = true;
     const button = $('#sdk-refresh');
@@ -1654,15 +1343,13 @@
       state.sdk = payload.sdk;
       if (state.meta) state.meta.sdk = payload.sdk;
       renderSdkStatus(payload.sdk);
-      if (!silent) showToast('SDK 状态已刷新', payload.sdk?.available ? '组件文件齐全。' : '组件文件不完整。', payload.sdk?.available ? 'success' : 'warn');
-    } catch (error) {
+    } catch {
       const status = $('#sdk-status');
       if (status) {
         status.classList.remove('is-ok');
         status.classList.add('is-warn');
         status.textContent = '检测失败';
       }
-      if (!silent) showToast('无法读取 SDK 状态', error.message, 'error', 5200);
     } finally {
       state.sdkBusy = false;
       if (button) {
@@ -1738,7 +1425,6 @@
 
   function openSdkInstallDialog() {
     setAlert('#sdk-install-error', '');
-    setHidden('#sdk-install-url-error', true);
     const start = $('#sdk-install-start');
     if (start) {
       start.disabled = false;
@@ -1746,41 +1432,21 @@
     }
     const url = $('#sdk-install-url');
     if (url) url.value = '';
-    const target = $('#sdk-install-target');
-    if (target) target.value = sdkData()?.defaultDir || sdkData()?.dir || '';
     openDialog('sdk-install-dialog');
     setTimeout(() => url?.focus(), 60);
   }
 
   async function submitSdkInstall(event) {
     event.preventDefault();
-    const rawUrl = $('#sdk-install-url')?.value.trim() || '';
-    const target = $('#sdk-install-target')?.value.trim() || '';
+    const input = $('#sdk-install-url');
+    const rawUrl = input?.value.trim() || '';
     let parsed;
     try {
       parsed = new URL(rawUrl);
-    } catch {
-      setHidden('#sdk-install-url-error', false);
-      setText('#sdk-install-url-error', '请输入有效的 HTTPS 下载地址');
-      showToast('下载地址无效', '请输入 HTTPS ZIP 直链或小飞机分享地址。', 'warn');
-      $('#sdk-install-url')?.focus();
-      return;
-    }
-    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
-      setHidden('#sdk-install-url-error', false);
-      setText('#sdk-install-url-error', '只接受不含账号密码的 HTTPS 地址');
-      showToast('下载地址不可用', '不要包含用户名或密码。', 'warn');
-      return;
-    }
-    setHidden('#sdk-install-url-error', true);
-    if (!target) {
-      setAlert('#sdk-install-error', '请填写 SDK 安装目录');
-      showToast('缺少安装目录', '填写一个服务器可写的绝对路径。', 'warn');
-      $('#sdk-install-target')?.focus();
-      return;
-    }
-    if (target.length > 4096) {
-      setAlert('#sdk-install-error', '安装目录过长');
+    } catch { /* Invalid URLs are handled below. */ }
+    if (!parsed || parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.hash) {
+      setAlert('#sdk-install-error', '下载地址无效');
+      input?.focus();
       return;
     }
     setAlert('#sdk-install-error', '');
@@ -1791,39 +1457,31 @@
     try {
       const payload = await api('/api/sdk/install', {
         method: 'POST',
-        body: { url: parsed.href, target },
+        body: { url: parsed.href },
         timeout: 180_000,
       });
       state.sdk = payload.sdk;
       if (state.meta) state.meta.sdk = payload.sdk;
       renderSdkStatus(payload.sdk);
-      closeDialog('sdk-install-dialog');
-      showToast('SDK 已下载并安装', payload.installed?.directory || target, 'success', 6200);
-    } catch (error) {
-      setAlert('#sdk-install-error', error.message);
-      showToast('SDK 下载失败', error.message, 'error', 7200);
+      $('#sdk-install-dialog')?.close();
+      showToast('SDK 已安装', '', 'success');
+    } catch {
+      setAlert('#sdk-install-error', 'SDK 下载或校验失败');
+    } finally {
       button.disabled = false;
       button.classList.remove('is-loading');
     }
   }
 
   function configureDownloadEngine() {
-    const select = $('#download-engine');
-    const platform = state.share?.result?.platform;
-    if (!select) return;
-    const sdkOption = select.querySelector('option[value="sdk"]');
-    const isXunlei = platform === 'xunlei';
-    if (sdkOption) sdkOption.disabled = !isXunlei;
-    if (!isXunlei && select.value === 'sdk') select.value = 'http';
-    const sdk = select.value === 'sdk';
+    const isXunlei = isXunleiDownload();
+    setHidden('#download-engine-field', !isXunlei);
+    $('#download-options')?.classList.toggle('two', !isXunlei);
+    const sdk = downloadEngine() === 'sdk';
     const workers = $('#download-workers');
     const chunk = $('#download-chunk');
     if (workers) workers.disabled = sdk;
     if (chunk) chunk.disabled = sdk;
-    const hint = $('#download-engine-hint');
-    if (hint) {
-      hint.textContent = sdk ? '迅雷 SDK 自行调度，无需并发数与分片。' : 'HTTP 多并发，稳定且无需组件。';
-    }
     updateSdkDownloadNote();
   }
 
@@ -1856,20 +1514,14 @@
     const target = $('#download-target');
     if (target) target.value = state.prefs.target || state.meta?.outputDir || '';
     const engine = $('#download-engine');
-    if (engine) engine.value = state.prefs.engine === 'sdk' ? 'sdk' : 'http';
+    if (engine) engine.value = isXunleiDownload() ? 'sdk' : 'http';
     const workers = $('#download-workers');
     if (workers) workers.value = String(state.prefs.workers || 8);
     const chunk = $('#download-chunk');
     if (chunk) chunk.value = state.prefs.chunk ? String(state.prefs.chunk) : '';
     configureDownloadEngine();
 
-    const note = $('#download-note');
-    if (note) {
-      const selected = [...state.share.selected].length;
-      note.textContent = selected
-        ? `将下载 ${selected} 个已选文件；下载会保留分享中的目录层级。`
-        : `未单独选择文件，将下载全部 ${files.length} 个文件；下载会保留目录层级。`;
-    }
+    setText('#download-note', '下载会保留分享中的目录层级。');
     openDialog('download-dialog');
     setTimeout(() => $('#download-target')?.focus(), 60);
   }
@@ -1905,11 +1557,9 @@
       setAlert('#download-error', '下载目录过长');
       return;
     }
-    const engine = $('#download-engine')?.value === 'sdk' ? 'sdk' : 'http';
+    const engine = downloadEngine();
     if (engine === 'sdk' && !sdkReady()) {
-      const message = '迅雷 SDK 组件未就绪，请先下载 SDK 组件。';
-      setAlert('#download-error', message);
-      showToast('SDK 组件未就绪', message, 'warn', 6200);
+      setAlert('#download-error', '迅雷 SDK 组件未就绪');
       $('#download-sdk-settings')?.focus();
       return;
     }
@@ -1939,7 +1589,7 @@
       $('#download-dialog')?.close();
       showToast('下载任务已启动', `${platformName(payload.job?.platform)} · 可在「下载任务」查看进度。`, 'success', 5200);
       navigate('jobs');
-      await refreshJobs({ silent: true });
+      await refreshJobs();
     } catch (error) {
       setAlert('#download-error', error.message);
       showToast('无法开始下载', error.message, 'error', 6200);
@@ -2066,7 +1716,7 @@
       $('#direct-dialog')?.close();
       showToast('直链任务已启动', `保存到 ${target}`, 'success', 5200);
       navigate('jobs');
-      await refreshJobs({ silent: true });
+      await refreshJobs();
     } catch (error) {
       setAlert('#direct-error', error.message);
       showToast('无法开始直链下载', error.message, 'error', 6200);
@@ -2082,7 +1732,6 @@
   function readPrefs() {
     const fallback = {
       target: state.meta?.outputDir || '',
-      engine: 'http',
       workers: 8,
       chunk: '',
     };
@@ -2091,10 +1740,9 @@
     try {
       const parsed = JSON.parse(raw);
       const target = typeof parsed.target === 'string' && parsed.target.length <= 4096 ? parsed.target : fallback.target;
-      const engine = ['http', 'sdk'].includes(parsed.engine) ? parsed.engine : 'http';
       const workers = Number.isInteger(parsed.workers) && parsed.workers >= 1 && parsed.workers <= 32 ? parsed.workers : 8;
       const chunk = Number.isInteger(parsed.chunk) && parsed.chunk >= 1 && parsed.chunk <= 1024 ? parsed.chunk : '';
-      return { target, engine, workers, chunk };
+      return { target, workers, chunk };
     } catch {
       return fallback;
     }
@@ -2103,8 +1751,6 @@
   function applyPrefsToForm() {
     const target = $('#default-target');
     if (target) target.value = state.prefs.target || state.meta?.outputDir || '';
-    const engine = $('#default-engine');
-    if (engine) engine.value = state.prefs.engine;
     const workers = $('#default-workers');
     if (workers) workers.value = String(state.prefs.workers);
     const chunk = $('#default-chunk');
@@ -2126,10 +1772,6 @@
     });
     $('#sdk-install-open')?.addEventListener('click', openSdkInstallDialog);
     $('#sdk-install-form')?.addEventListener('submit', submitSdkInstall);
-    $('#sdk-install-default')?.addEventListener('click', () => {
-      const target = $('#sdk-install-target');
-      if (target) target.value = sdkData()?.defaultDir || sdkData()?.dir || '';
-    });
     $('#sdk-refresh')?.addEventListener('click', () => refreshSdk());
 
     const form = $('#settings-form');
@@ -2170,7 +1812,6 @@
       try {
         state.prefs = {
           target: targetRaw,
-          engine: $('#default-engine')?.value === 'sdk' ? 'sdk' : 'http',
           workers,
           chunk,
         };
@@ -2178,9 +1819,6 @@
           showToast('下载偏好未持久化', '浏览器禁用了 localStorage，本次会话内仍然有效。', 'warn', 5200);
         } else {
           showToast('偏好已保存', '下载弹窗会自动使用这些默认值。', 'success');
-        }
-        if (state.prefs.engine === 'sdk' && !sdkReady()) {
-          showToast('默认引擎已保存，但 SDK 未就绪', '请检查组件目录，或改用 HTTP 引擎。', 'warn', 5600);
         }
       } catch (error) {
         showToast('保存偏好失败', error.message, 'error', 6200);
@@ -2195,10 +1833,10 @@
 
     $('#settings-reset')?.addEventListener('click', () => {
       const target = state.meta?.outputDir || '';
-      state.prefs = { target, engine: 'http', workers: 8, chunk: '' };
+      state.prefs = { target, workers: 8, chunk: '' };
       safeStorageRemove(PREFS_KEY);
       applyPrefsToForm();
-      showToast('已恢复默认偏好', '默认目录使用服务器下载目录；SDK 目录保持不变。', 'success');
+      showToast('已恢复默认偏好', '', 'success');
     });
   }
 
@@ -2209,11 +1847,6 @@
   function bindAccounts() {
     $('#accounts-refresh')?.addEventListener('click', () => refreshAccounts({ manual: true }));
     $('#accounts-grid')?.addEventListener('click', (event) => {
-      const retry = event.target.closest('[data-account-retry]');
-      if (retry) {
-        refreshAccounts({ manual: true });
-        return;
-      }
       const action = event.target.closest('[data-account-action]');
       if (!action) return;
       const platform = action.dataset.platform;
@@ -2227,7 +1860,7 @@
   function bindParse() {
     $('#share-form')?.addEventListener('submit', (event) => {
       event.preventDefault();
-      parseShare($('#share-input')?.value || '', 'parse');
+      parseShare($('#share-input')?.value || '');
     });
     $('#share-input')?.addEventListener('keydown', (event) => {
       if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
@@ -2246,7 +1879,7 @@
           input.value = text;
           input.focus();
         }
-        showToast('已粘贴剪贴板内容', text.trim() ? '可以开始解析。' : '剪贴板是空的。', text.trim() ? 'success' : 'warn');
+        showParseError(text.trim() ? '' : '剪贴板是空的。');
       } catch {
         showToast('无法读取剪贴板', '请手动粘贴（Ctrl+V）。', 'warn');
         $('#share-input')?.focus();
@@ -2256,13 +1889,6 @@
     $('#direct-open')?.addEventListener('click', openDirectDialog);
     $('#export-open')?.addEventListener('click', () => openLinksDialog('json'));
     $('#download-open')?.addEventListener('click', openDownloadDialog);
-    $('#selection-download')?.addEventListener('click', openDownloadDialog);
-    $('#selection-clear')?.addEventListener('click', () => {
-      if (!state.share) return;
-      state.share.selected.clear();
-      renderFiles();
-      showToast('已取消选择', '未选择文件时将使用全部文件。', 'info', 2600);
-    });
 
     $('#select-all-files')?.addEventListener('change', (event) => {
       selectAllVisible(event.target.checked);
@@ -2345,9 +1971,9 @@
   }
 
   function bindJobs() {
-    $('#jobs-refresh')?.addEventListener('click', () => refreshJobs({ manual: true }));
+    $('#jobs-refresh')?.addEventListener('click', () => refreshJobs());
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) refreshJobs({ silent: true });
+      if (!document.hidden) refreshJobs();
     });
   }
 
@@ -2389,72 +2015,34 @@
     });
   }
 
-  function bindGlobal() {
-    $('#top-refresh')?.addEventListener('click', async () => {
-      if (state.topRefreshBusy) return;
-      state.topRefreshBusy = true;
-      const button = $('#top-refresh');
-      button?.classList.add('is-spinning');
-      if (button) button.disabled = true;
-      await Promise.allSettled([
-        refreshAccounts({ silent: true }),
-        refreshJobs({ silent: true }),
-      ]);
-      button?.classList.remove('is-spinning');
-      if (button) button.disabled = false;
-      state.topRefreshBusy = false;
-      showToast('已刷新本机状态', '账号与任务列表已更新。', 'success', 2600);
-    });
-
-    document.addEventListener('keydown', (event) => {
-      const tag = event.target?.tagName?.toLowerCase();
-      const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || event.target?.isContentEditable;
-      if (typing) return;
-      if (event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey) {
-        event.preventDefault();
-        if (!state.share) navigate('parse');
-        $('#file-search')?.focus();
-      }
-    });
-
-    window.addEventListener('offline', () => {
-      setServerState(false);
-      showToast('网络已断开', '本机服务连接可能中断。', 'warn', 5200);
-    });
-    window.addEventListener('online', () => refreshJobs({ silent: true }));
-  }
-
-  function setServerState(online) {
-    state.serverOnline = Boolean(online);
-    const element = $('#server-state');
-    if (!element) return;
-    element.classList.toggle('is-offline', !online);
-    const label = element.querySelector('span');
-    if (label) label.textContent = online ? '在线' : '未连接';
-  }
-
-  /* ----------------------------------------------------------------------- */
-  /* boot                                                                    */
-  /* ----------------------------------------------------------------------- */
-
   function applyMeta() {
     if (!state.meta) return;
     setText('#server-version', `v${state.meta.version || '1.0.0'}`);
-    setText('#top-output-path', state.meta.outputDir || '—');
     setText('#settings-url', `${location.protocol}//${location.host}`);
     setText('#settings-node', `${state.meta.platform || 'local'} · Node ${state.meta.node || '—'}`);
     setText('#settings-output', state.meta.outputDir || '—');
-    setText('#stat-bytes', formatBytes(0));
     state.sdk = state.meta.sdk || state.sdk || null;
     renderSdkStatus();
-    renderDashboardPlatforms();
-    setServerState(true);
   }
 
-  async function boot() {
+  let metaRequest;
+
+  function loadMeta() {
+    if (state.meta) return Promise.resolve(state.meta);
+    if (!metaRequest) {
+      metaRequest = api('/api/meta', { timeout: 15_000 }).then((meta) => {
+        state.meta = meta;
+        applyMeta();
+        applyPrefsToForm();
+        setHidden('#accounts-grid', false);
+        return meta;
+      }).finally(() => { metaRequest = null; });
+    }
+    return metaRequest;
+  }
+
+  function boot() {
     initTheme();
-    initTooltips();
-    initRipple();
     initDialogs();
     initNavigation();
     bindAccounts();
@@ -2463,31 +2051,12 @@
     bindDownload();
     bindJobs();
     bindLogin();
-    bindGlobal();
     initPreferences();
 
-    const initialView = location.hash.replace(/^#/, '');
-    navigate(VIEW_INFO[initialView] ? initialView : 'dashboard', { replace: true, scroll: false });
-
-    try {
-      const meta = await api('/api/meta', { timeout: 15_000 });
-      state.meta = meta;
-      state.sdk = meta.sdk || null;
-      applyMeta();
-      state.prefs = readPrefs();
-      applyPrefsToForm();
-      setServerState(true);
-    } catch (error) {
-      setServerState(false);
-      showToast('无法连接本地服务', error.message, 'error', 7200);
-    }
-
-    await Promise.allSettled([
-      refreshAccounts({ silent: true }),
-      refreshJobs({ silent: true }),
-    ]);
-    updateStats();
-    scheduleJobsPoll(4000);
+    const initialView = location.hash.slice(1);
+    navigate(initialView, { historyMode: 'replace', scroll: false });
+    loadMeta().catch((error) => showToast('无法连接本地服务', error.message, 'error', 7200));
+    refreshJobs();
   }
 
   boot();

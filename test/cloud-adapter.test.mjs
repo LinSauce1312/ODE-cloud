@@ -74,10 +74,27 @@ test('cookieFor still uses exact domain match for non-Tianyi platforms (Quark)',
   assert.ok(!result.includes('external'));
 });
 
+test('UC only captures unpartitioned Cookie scoped to the official API', () => {
+  const result = cookieFor('uc', [
+    { name: '__pus', value: 'shared', domain: '.uc.cn', path: '/' },
+    { name: '__puus', value: 'api', domain: 'pc-api.uc.cn', path: '/1/clouddrive' },
+    { name: 'hostOnly', value: 'x', domain: 'uc.cn' },
+    { name: 'driveOnly', value: 'x', domain: 'drive.uc.cn' },
+    { name: 'loginOnly', value: 'x', domain: 'api.open.uc.cn' },
+    { name: 'cdnOnly', value: 'x', domain: 'cdn.uc.cn' },
+    { name: 'alternate', value: 'x', domain: 'pc-api.uc.cn.example' },
+    { name: 'privatePath', value: 'x', domain: 'pc-api.uc.cn', path: '/1/clouddrive/member' },
+    { name: 'partitioned', value: 'x', domain: '.uc.cn', partitionKey: { topLevelSite: 'https://foreign.test' } },
+    { name: 'unsafe', value: 'bad;injected=header', domain: '.uc.cn' },
+  ]);
+  assert.equal(result, '__pus=shared; __puus=api');
+});
+
 test('unified runtime keeps account credentials out of CDN requests and refreshes selected files only', async () => {
   for (const [platform, shareUrl, credential, opener] of [
     ['tianyi', 'https://cloud.189.cn/t/AbC123', { cookie: 'SSO=private' }, 'openTianyiShare'],
     ['yidong', 'https://yun.139.com/shareweb/#/w/i/xyz123', { authorization: 'Basic private' }, 'openYidongShare'],
+    ['uc', 'https://drive.uc.cn/s/abc123', { cookie: '__pus=private; __puus=private' }, 'openUcShare'],
   ]) {
     const linked = [];
     const transfers = [];
@@ -127,11 +144,31 @@ test('unified direct service never loads cloud credentials or forwards authentic
   await assert.rejects(run(['direct', 'file:///c:/x', '--output', 'out.zip'], { services, output: () => {} }), /HTTP/);
 });
 
-test('exposes all four official login entry points without claiming SMS APIs', () => {
-  assert.deepEqual(Object.keys(CLOUDS), ['baidu', 'tianyi', 'quark', 'yidong']);
+test('exposes all five official adapter login entry points without claiming SMS APIs', () => {
+  assert.deepEqual(Object.keys(CLOUDS), ['baidu', 'tianyi', 'quark', 'yidong', 'uc']);
   assert.match(cloudLoginGuide('baidu').note, /官方网页/);
+  const uc = cloudLoginGuide('uc');
+  assert.equal(uc.mode, 'official-browser');
+  assert.equal(uc.loginUrl, 'https://drive.uc.cn/');
+  assert.match(uc.note, /扫码/);
   assert.throws(() => cloudLoginGuide('unknown'), /不支持/);
   assert.equal(typeof loginCloud, 'function');
+});
+
+test('UC account inspection uses the protected member endpoint and projects only safe fields', async () => {
+  const credential = { cookie: '__pus=private; __puus=private' };
+  const inspected = await inspectCloudAccount('uc', credential, async (url, options) => {
+    assert.equal(url.origin, 'https://pc-api.uc.cn');
+    assert.equal(url.pathname, '/1/clouddrive/member');
+    assert.equal(options.headers.Cookie, credential.cookie);
+    assert.equal(options.redirect, 'manual');
+    return new Response(JSON.stringify({ code: 0, status: 200, data: { total_capacity: 1024, use_capacity: 32, user: { uid: '42', nickname: 'UC 用户' }, member_type: 'VIP', cookie: 'SECRET' } }));
+  });
+  assert.deepEqual(inspected, { verified: true, account: { total: 1024, used: 32, member_type: 'VIP', uid: '42', nickname: 'UC 用户' } });
+  const denied = { verified: false, account: null };
+  assert.deepEqual(await inspectCloudAccount('uc', credential, async () => new Response('{"code":31001}', { status: 401 })), denied);
+  assert.deepEqual(await inspectCloudAccount('uc', credential, async () => new Response(null, { status: 302, headers: { Location: 'https://evil.test/' } })), denied);
+  assert.deepEqual(await inspectCloudAccount('uc', { cookie: '' }, async () => assert.fail('missing cookie must not be fetched')), denied);
 });
 
 test('account inspection returns only safe identities and disables redirects', async () => {

@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
+import { UC_API_ORIGIN, UC_LOGIN_URL, UC_MEMBER_PATH, UcShareClient, hasUcCredential, ucApiCookie } from './uc-share.mjs';
 
 const LOOPBACK = '127.0.0.1';
 import { DATA_DIR } from '../lib/paths.mjs';
@@ -14,19 +15,21 @@ export const CLOUDS = Object.freeze({
   tianyi: { name: '天翼云盘', loginUrl: 'https://cloud.189.cn/web/login.html', domains: ['189.cn', 'cloud.189.cn'] },
   quark: { name: '夸克网盘', loginUrl: 'https://pan.quark.cn/', domains: ['quark.cn', 'pan.quark.cn'] },
   yidong: { name: '移动云盘', loginUrl: 'https://yun.139.com/w/#/', domains: ['139.com', 'yun.139.com', 'user-njs.yun.139.com'] },
+  uc: { name: 'UC 网盘', loginUrl: UC_LOGIN_URL, domains: ['drive.uc.cn', 'api.open.uc.cn'] },
 });
 
 export function cloudLoginGuide(platform) {
   const key = String(platform).toLowerCase();
   const cloud = CLOUDS[key];
   if (!cloud) throw new Error(`不支持的网盘：${platform}`);
-  return { platform: key, name: cloud.name, loginUrl: cloud.loginUrl, mode: 'official-browser', note: '在官方网页完成手机号与验证码，不代填验证码。' };
+  return { platform: key, name: cloud.name, loginUrl: cloud.loginUrl, mode: 'official-browser', note: key === 'uc' ? '在官方网页使用扫码、手机号等可用方式登录，不代填验证码。' : '在官方网页完成手机号与验证码，不代填验证码。' };
 }
 
 function browserCandidates() {
   const programFiles = process.env.PROGRAMFILES || 'C:\\Program Files';
   const local = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
-  return [path.join(programFiles, 'Google', 'Chrome', 'Application', 'chrome.exe'), path.join(local, 'Google', 'Chrome', 'Application', 'chrome.exe'), path.join(programFiles, 'Microsoft', 'Edge', 'Application', 'msedge.exe'), path.join(local, 'Microsoft', 'Edge', 'Application', 'msedge.exe')];
+  const programFilesX86 = process.env['PROGRAMFILES(X86)'] || 'C:\\Program Files (x86)';
+  return [path.join(programFiles, 'Google', 'Chrome', 'Application', 'chrome.exe'), path.join(local, 'Google', 'Chrome', 'Application', 'chrome.exe'), path.join(programFiles, 'Microsoft', 'Edge', 'Application', 'msedge.exe'), path.join(programFilesX86, 'Microsoft', 'Edge', 'Application', 'msedge.exe'), path.join(local, 'Microsoft', 'Edge', 'Application', 'msedge.exe')];
 }
 
 async function findBrowser(browserPath) {
@@ -48,6 +51,7 @@ function cookieDomainMatches(host, domain) {
 }
 
 export function cookieFor(platform, cookies) {
+  if (platform === 'uc') return ucApiCookie(cookies);
   const domains = CLOUDS[platform].domains;
   return cookies.filter((item) => {
     if (!item.value) return false;
@@ -60,6 +64,7 @@ export function cookieFor(platform, cookies) {
 function credentialPresent(platform, credential) {
   if (!credential || typeof credential !== 'object') return false;
   if (platform === 'yidong') return typeof credential.authorization === 'string' && Boolean(credential.authorization.trim());
+  if (platform === 'uc') return hasUcCredential(credential);
   const names = new Set((credential.cookie || '').split(';').filter((item) => item.includes('=') && item.slice(item.indexOf('=') + 1).trim()).map((item) => item.trim().split('=')[0]));
   // 与 YunX-Desktop 对齐：百度只要有 BDUSS 即视为已登录（STOKEN/BDUSS_BFESS 是加分项但非必需）。
   if (platform === 'baidu') return names.has('BDUSS');
@@ -71,6 +76,18 @@ export async function inspectCloudAccount(platform, credential, fetchImpl = fetc
   if (platform !== '115') cloudLoginGuide(platform);
   if (!credentialPresent(platform, credential)) return { verified: false, account: null };
   if (platform === 'yidong') return { verified: null, account: null };
+  if (platform === 'uc') {
+    try {
+      const member = await new UcShareClient(credential, { fetchImpl }).member();
+      const total = member.total_capacity;
+      const used = member.use_capacity;
+      const space = {
+        ...(Number.isSafeInteger(total) && total >= 0 ? { total } : {}),
+        ...(Number.isSafeInteger(used) && used >= 0 ? { used } : {}),
+      };
+      return { verified: true, account: safeCloudIdentity({ ...space, data: member }) };
+    } catch { return { verified: false, account: null }; }
+  }
   let url;
   let headers;
   if (platform === '115') {
@@ -304,7 +321,7 @@ async function stopBrowser(child) {
 
 export async function loginWithBrowser(platform, { browserPath, timeoutMs = 300000, onStatus, fetchImpl = fetch, manualConfirm = null } = {}) {
   const cloud = cloudLoginGuide(platform);
-  const name = ({ baidu: '百度', tianyi: '天翼', quark: '夸克', yidong: '移动' })[platform] + '云盘';
+  const name = platform === 'uc' ? cloud.name : ({ baidu: '百度', tianyi: '天翼', quark: '夸克', yidong: '移动' })[platform] + '云盘';
   const executable = await findBrowser(browserPath);
   const profile = await fs.mkdtemp(path.join(os.tmpdir(), 'ode-cloud-browser-'));
   let child;
@@ -335,7 +352,9 @@ export async function loginWithBrowser(platform, { browserPath, timeoutMs = 3000
     await first.send('Page.enable');
     await first.send('Network.enable');
     await first.send('Page.navigate', { url: cloud.loginUrl });
-    onStatus?.(`请在官方网页完成${name}手机号/验证码登录；程序会自动检测并保存。若自动检测不到，可输入 yes 回车手动确认（从浏览器 Cookie / localStorage / 跳转 URL 捞取）`);
+    onStatus?.(platform === 'uc'
+      ? '请在 UC 网盘官方网页完成扫码或其他可用方式登录；程序会检测并校验账号。若自动检测不到，可输入 yes 回车重新检测官网 Cookie。'
+      : `请在官方网页完成${name}手机号/验证码登录；程序会自动检测并保存。若自动检测不到，可输入 yes 回车手动确认（从浏览器 Cookie / localStorage / 跳转 URL 捞取）`);
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
       const manualYes = manualConfirm ? await Promise.resolve().then(() => manualConfirm()).catch(() => false) : false;
@@ -375,7 +394,9 @@ export async function loginWithBrowser(platform, { browserPath, timeoutMs = 3000
         await delay(500);
         continue;
       }
-      const cookies = (await active.send('Network.getAllCookies')).cookies || [];
+      const cookies = (platform === 'uc'
+        ? await active.send('Network.getCookies', { urls: [UC_API_ORIGIN + UC_MEMBER_PATH] })
+        : await active.send('Network.getAllCookies')).cookies || [];
       if (platform === 'yidong') {
         if (mobileState.authorization && mobileState.ok) {
           const capturedAt = new Date().toISOString();

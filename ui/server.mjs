@@ -31,11 +31,9 @@ import { renderExport } from '../lib/export-format.mjs';
 import { loginXunleiWithBrowser } from '../lib/web-login.mjs';
 import { loginWithBrowser } from '../lib/browser-login.mjs';
 import { loginCloud, hasCloudIdentity } from '../src/cloud-login.mjs';
-import { HOME } from '../lib/config.mjs';
-import { installSdkFromUrl } from '../urlsdk.mjs';
+import { installSdkFromUrl, sdkStatus as verifySdk } from '../urlsdk.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const PROJECT_ROOT = path.resolve(HERE, '..');
 const PUBLIC_DIR = path.join(HERE, 'public');
 const DEFAULT_PORT = 8787;
 const MAX_BODY = 1.5 * 1024 * 1024;
@@ -45,8 +43,9 @@ const JOB_TTL_MS = 60 * 60 * 1000;
 const LOGIN_TIMEOUT_MS = 5 * 60 * 1000;
 
 const META = Object.freeze({
-  xunlei: { id: 'xunlei', name: '迅雷云盘', short: '迅雷', color: '#4f8cff', login: true, sms: true, share: true, link: true, download: true, note: 'HTTP 多并发；可选本地 SDK' },
+  xunlei: { id: 'xunlei', name: '迅雷云盘', short: '迅雷', color: '#4f8cff', login: true, sms: true, share: true, link: true, download: true, note: '默认使用迅雷 SDK，可切换为 HTTP' },
   quark: { id: 'quark', name: '夸克网盘', short: '夸克', color: '#6c7cff', login: true, sms: false, share: true, link: true, download: true, note: '官网浏览器登录后 HTTP 下载' },
+  uc: { id: 'uc', name: 'UC 网盘', short: 'UC', color: '#fb923c', login: true, sms: false, share: true, link: true, download: true, note: '官网浏览器登录后 HTTP 下载' },
   tianyi: { id: 'tianyi', name: '天翼云盘', short: '天翼', color: '#38bdf8', login: true, sms: false, share: true, link: true, download: true, note: '官网浏览器登录后 HTTP 下载' },
   yidong: { id: 'yidong', name: '移动云盘', short: '移动', color: '#a78bfa', login: true, sms: false, share: true, link: true, download: true, note: '仅保存捕获会话，无独立账号校验' },
   baidu: { id: 'baidu', name: '百度网盘', short: '百度', color: '#fb7185', login: true, sms: false, share: true, link: false, download: false, note: '仅支持分享文件列表，不转存、不下载' },
@@ -55,13 +54,8 @@ const META = Object.freeze({
 });
 
 const OUTPUT_DIR = path.resolve(process.env.ODE_UI_DOWNLOAD_DIR || path.join(os.homedir(), 'Downloads', 'ODE-cloud'));
-const DEFAULT_SDK_DIR = path.resolve(process.env.ODE_CLOUD_SDK_DIR || path.join(PROJECT_ROOT, 'native', 'win32-x64'));
-const UI_SETTINGS_FILE = path.join(HOME, 'ui-settings.json');
-const SDK_FILES = ['download.node', 'xl_thunder_sdk.dll'];
+const SDK_SUPPORTED = process.platform === 'win32' && process.arch === 'x64';
 const services = createServices();
-
-/** SDK 目录属于本机服务配置，保存后重启仍然生效；其他交互偏好仍只存浏览器。 */
-let sdkDir = DEFAULT_SDK_DIR;
 
 let actualPort = DEFAULT_PORT;
 let activeDownloads = 0;
@@ -204,103 +198,24 @@ async function ensureFileParent(target) {
 }
 
 /* -------------------------------------------------------------------------- */
-/* SDK 本机配置与文件夹选择                                                   */
+/* SDK 下载、检测与文件夹选择                                                 */
 /* -------------------------------------------------------------------------- */
 
-/** 读取此前保存的 UI 本机配置；环境变量优先，避免覆盖部署者的显式设置。 */
-async function loadUiSettings() {
-  let data = {};
-  try {
-    data = JSON.parse(await fs.readFile(UI_SETTINGS_FILE, 'utf8'));
-  } catch (error) {
-    if (error.code !== 'ENOENT') console.warn(`读取 UI 设置失败：${safeError(error)}`);
-  }
-  if (!process.env.ODE_CLOUD_SDK_DIR && typeof data.sdkDir === 'string' && data.sdkDir.trim()) {
-    sdkDir = path.resolve(data.sdkDir.trim());
-  }
-  process.env.ODE_CLOUD_SDK_DIR = sdkDir;
-}
-
-/** 合并写入本机 UI 配置；只保存非敏感的目录设置。 */
-async function saveUiSettings(patch) {
-  let current = {};
-  try {
-    current = JSON.parse(await fs.readFile(UI_SETTINGS_FILE, 'utf8'));
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-  }
-  const next = { ...current, ...patch };
-  await fs.mkdir(HOME, { recursive: true });
-  const temporary = `${UI_SETTINGS_FILE}.tmp`;
-  await fs.writeFile(temporary, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
-  await fs.rename(temporary, UI_SETTINGS_FILE);
-}
-
-/** 只检查组件文件是否存在；是否能被当前 Node ABI 加载要等真正下载时验证。 */
 async function sdkStatus() {
-  let available = false;
-  try {
-    await Promise.all(SDK_FILES.map((file) => fs.access(path.join(sdkDir, file))));
-    available = true;
-  } catch {
-    available = false;
-  }
-  return {
-    dir: sdkDir,
-    defaultDir: DEFAULT_SDK_DIR,
-    available,
-    supported: process.platform === 'win32' && process.arch === 'x64',
-    platform: process.platform,
-    arch: process.arch,
-    files: SDK_FILES,
-  };
+  const available = SDK_SUPPORTED && await verifySdk().catch(() => false);
+  return { available, supported: SDK_SUPPORTED };
 }
 
-async function setSdkDir(raw) {
-  if (typeof raw !== 'string' || !raw.trim()) throw badRequest('请选择 SDK 组件目录');
-  if (raw.length > 4096) throw badRequest('SDK 组件目录过长');
-  const target = path.resolve(raw.trim().replace(/^~(?=$|[\\/])/, os.homedir()));
-  const stat = await fs.stat(target).catch((error) => {
-    if (error.code === 'ENOENT') return null;
-    throw error;
-  });
-  if (!stat?.isDirectory()) throw badRequest('SDK 组件目录不存在或不是文件夹');
-  await saveUiSettings({ sdkDir: target });
-  sdkDir = target;
-  process.env.ODE_CLOUD_SDK_DIR = target;
-  return sdkStatus();
-}
-
-/** 通过 urlsdk.mjs 下载并校验 SDK 组件，成功后把安装目录设为当前 SDK 目录。 */
-async function installSdkComponents(rawUrl, rawTarget) {
+async function installSdkComponents(rawUrl) {
+  if (!SDK_SUPPORTED) throw badRequest('迅雷 SDK 仅支持 Windows x64');
   if (typeof rawUrl !== 'string' || !rawUrl.trim()) throw badRequest('请填写 SDK 下载地址');
   if (rawUrl.length > 4096) throw badRequest('SDK 下载地址过长');
-  let source;
   try {
-    source = new URL(rawUrl.trim());
+    await installSdkFromUrl(rawUrl.trim());
   } catch {
-    throw badRequest('请输入有效的 HTTPS 下载地址');
+    throw badRequest('SDK 下载或校验失败');
   }
-  if (source.protocol !== 'https:' || source.username || source.password) {
-    throw badRequest('仅支持不含账号密码的 HTTPS 下载地址');
-  }
-  const target = path.resolve(rawTarget && String(rawTarget).trim() ? String(rawTarget).trim() : sdkDir);
-  if (target.length > 4096) throw badRequest('SDK 安装目录过长');
-  const stat = await fs.stat(target).catch((error) => {
-    if (error.code === 'ENOENT') return null;
-    throw error;
-  });
-  if (stat && !stat.isDirectory()) throw badRequest('SDK 安装路径不是文件夹');
-  try {
-    const installed = await installSdkFromUrl(source.href, { directory: target });
-    await saveUiSettings({ sdkDir: target });
-    sdkDir = target;
-    process.env.ODE_CLOUD_SDK_DIR = target;
-    return { installed, sdk: await sdkStatus() };
-  } catch (error) {
-    if (error?.status) throw error;
-    throw badRequest(error?.message || 'SDK 下载失败');
-  }
+  return sdkStatus();
 }
 
 function runProcess(command, args, { env = {}, timeoutMs = 120000 } = {}) {
@@ -635,8 +550,8 @@ function normalizeDownload(result, platform, engine, target) {
 }
 
 function validateDownloadOptions(body, platform) {
-  const engine = body.engine === 'sdk' ? 'sdk' : 'http';
-  if (body.engine && !['http', 'sdk'].includes(body.engine)) throw badRequest('下载引擎必须是 http 或 sdk');
+  const engine = body.engine ?? (platform === 'xunlei' ? 'sdk' : 'http');
+  if (!['http', 'sdk'].includes(engine)) throw badRequest('下载引擎必须是 http 或 sdk');
   if (engine === 'sdk' && platform !== 'xunlei') throw badRequest('只有迅雷分享支持 SDK 引擎');
   if (engine === 'sdk' && (body.workers !== undefined || body.chunk !== undefined)) {
     throw badRequest('SDK 自行调度，不能同时设置 workers 或 chunk');
@@ -804,13 +719,8 @@ async function handleApi(req, res, pathname, query) {
 
   if (method === 'POST' && pathname === '/api/sdk/install') {
     const body = await readJson(req);
-    const result = await installSdkComponents(body.url, body.target);
-    return json(res, 200, { ok: true, ...result });
-  }
-
-  if (method === 'POST' && pathname === '/api/sdk-dir') {
-    const body = await readJson(req);
-    return json(res, 200, { ok: true, sdk: await setSdkDir(body.path) });
+    if (Object.hasOwn(body, 'target')) throw badRequest('SDK 安装位置固定');
+    return json(res, 200, { ok: true, sdk: await installSdkComponents(body.url) });
   }
 
   if (method === 'POST' && pathname === '/api/choose-folder') {
@@ -1021,12 +931,9 @@ function openBrowser(url) {
 async function main() {
   const options = parseCli(process.argv.slice(2));
   if (options.help) {
-    console.log(`ODE-cloud Web UI\n\n  node ui/server.mjs [--port 8787] [--open]\n\n环境变量：ODE_UI_PORT、ODE_UI_DOWNLOAD_DIR、ODE_CLOUD_SDK_DIR`);
+    console.log(`ODE-cloud Web UI\n\n  node ui/server.mjs [--port 8787] [--open]\n\n环境变量：ODE_UI_PORT、ODE_UI_DOWNLOAD_DIR`);
     return;
   }
-  await loadUiSettings().catch((error) => {
-    console.warn(`读取本机 UI 设置失败：${safeError(error)}`);
-  });
   const requested = options.port ?? (Number(process.env.ODE_UI_PORT) || DEFAULT_PORT);
   if (!Number.isInteger(requested) || requested < 1 || requested > 65535) throw new Error('端口无效');
   let port = requested;

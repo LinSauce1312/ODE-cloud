@@ -1,6 +1,6 @@
 # ODE-cloud 使用教程
 
-> 项目介绍见 [README](./README.md)；内部结构与扩展方式见 [开发指南](./DEVELOPMENT.md)。
+> 项目介绍见 [README](../README.md)；内部结构与扩展方式见 [开发指南](./DEVELOPMENT.md)。
 
 本文件是全部命令与参数的完整说明。所有用户功能只有一个入口：
 
@@ -26,19 +26,18 @@ node cli.mjs --help
 | --- | --- | --- | --- | --- |
 | 迅雷 | xunlei | 官网浏览器；另有 --sms | 支持 | HTTP；可选本地 SDK |
 | 夸克 | quark | 官网浏览器 | 支持 | HTTP |
-| ~~123~~ | ~~pan123~~ | ~~官网浏览器~~ | ~~支持~~ | ~~HTTP~~ |
 | 天翼 | tianyi | 官网浏览器 | 支持 | HTTP |
 | 移动 | yidong | 官网浏览器捕获 authorization | 尚无独立账号校验，verified 为 null | HTTP |
 | 百度 | baidu | 官网浏览器 | 支持 | 官方分享递归列表；暂不支持下载（不转存、不解析直链） |
 | 115 | 115 | 官网浏览器 | 官方账号接口校验与账号信息 | HTTP |
-| ~~UC~~ | ~~uc~~ | ~~无需登录（游客分享直链）~~ | ~~不适用（无账号模式）~~ | ~~游客分享递归列表与直链；31001 需登录 / 23018 游客大小限制~~ |
+| UC | uc | [官网浏览器](https://drive.uc.cn/) | 官方账号接口校验；显示可用信息 | 登录后递归解析、取链及 HTTP 下载 |
 | 光鸭 | guangya | 无需登录（公开分享接口尝试） | 不适用（无账号模式） | /userres/v1 匿名列表与直链；207 分享者未开启免登录 |
 
-> **123 与 UC 已移除**：因 123 网盘政策变化、UC 网盘游客下载受限，本项目已移除这两家的全部功能（登录、下载、解析等）；表中带删除线的行仅为保留历史痕迹。
+123 网盘仍不提供登录、分享解析或下载。UC 已有离线回归及未登录 API 探测，尚未用真实账号联测登录和下载。
 
 “支持”表示保留了实现，不代表本次已经用真实账号在线验证。移动暂缺已证实的主动账号请求协议，verified 保持 null；其他平台通过官方接口判断，不会仅凭 Cookie/token 存在就报告成功。
 
-~~UC~~、光鸭为游客分享直链，不参与 login/status/whoami，也不保存账号。二者仅在 share/link/get 中按分享链接识别，无需先登录：~~UC 走官方游客分享接口，受 31001（需登录）与 23018（游客大小限制）约束~~（UC 已移除）；光鸭尝试文档化的公开 /userres/v1 匿名接口，若分享者未开启免登录（code 207）则明确失败，此时需在官网登录后下载，程序不会伪造登录或绕过该限制。
+只有光鸭使用公开分享接口，不参与 login/status/whoami，也不保存账号。若分享者未开启免登录（code 207），请在光鸭官网按其授权流程下载；本程序不会绕过限制。
 
 ## 3. 全部命令速查
 
@@ -74,13 +73,12 @@ node cli.mjs login tianyi
 node cli.mjs login yidong
 node cli.mjs login baidu
 node cli.mjs login 115 --browser "C:/Program Files/Microsoft/Edge/Application/msedge.exe"
+node cli.mjs login uc
 ```
-
-~~node cli.mjs login pan123~~（123 已移除）
 
 | 参数 | 行为 |
 | --- | --- |
-| 平台 | 必填，仅限平台表中的 6 个登录标识（光鸭不提供登录） |
+| 平台 | 必填，仅限平台表中的 7 个登录标识（光鸭不提供登录） |
 | --browser | 可选；无值时自动寻找浏览器，与不传此参数相同 |
 | --browser 路径 | 显式指定 Chrome / Edge 可执行文件；路径不是 profile 目录 |
 | --sms 手机号 | 仅迅雷；使用终端短信登录，不能与 --browser 混用 |
@@ -97,7 +95,7 @@ node cli.mjs login 115 --browser "C:/Program Files/Microsoft/Edge/Application/ms
 
 自动检测不到时，在运行该命令的终端输入 yes 回车触发重新检测。来源依平台已知格式而定：
 
-115 目前读取官方 Cookie，移动读取官方请求中的 authorization；不会猜测它们未知的 localStorage 键或 URL 令牌格式。通用提示列出的三种来源不表示每个平台都支持所有来源。yes 不是“跳过校验”：不能凭空生成会话，不能保存空凭据，不会绕过已实现的官方校验。只读取指定平台官网来源；第三方页面和跳转不会被作为可用凭据来源。
+115 和 UC 读取官方 Cookie，移动读取官方请求中的 authorization；不会猜测它们未知的 localStorage 键或 URL 令牌格式。UC 可在官网自行扫码或使用其他官网提供的方式。`yes` 只重新检测，不跳过账号校验。
 
 **例外必须如实显示**：移动目前没有独立官方账号校验，提示会明确“未校验/仅保存捕获会话”，结果 **verified 为 null**，不显示“官方账号校验通过”。115 已接入官方账号接口，校验通过才保存新登录。支持校验的平台若验证失败，不保存新会话，也不会打印成功；网络异常可能导致验证失败，不等于账号一定已退出。
 
@@ -164,21 +162,19 @@ node cli.mjs whoami tianyi
 node cli.mjs whoami baidu
 node cli.mjs whoami yidong
 node cli.mjs whoami 115
+node cli.mjs whoami uc
 ```
-
-~~node cli.mjs whoami pan123~~（123 已移除）
 
 平台必填；在线校验后返回四个统一状态字段与 account。账号信息扩展到官方响应中实际存在的 ID、用户名、昵称、脱敏联系方式、会员状态/等级/到期时间、容量总量/已用/剩余等白名单字段及受控子对象；不原样倾倒官方响应，不输出 Cookie、token、签名或带敏感参数的 URL。缺失字段不伪造，也不会把会员/容量信息当作登录成功依据。只展示该账号接口真实返回的信息，不代表每个平台都提供全部字段。移动暂缺已证实的主动账号请求协议，仍为 account:null、verified:null；无会话时 account:null、saved:false。
 
 ### 3.6 分享列表与完整文件路径
 
-登录平台先登录再列举；~~UC~~、光鸭是游客/公开分享，不需要登录（UC 已移除）：
+登录平台先登录再列举；只有光鸭公开分享不需要登录：
 
 ```sh
 node cli.mjs share "https://www.guangyapan.com/s/XXXX"     # 光鸭公开分享（访问码用 ?code= 或 ?pwd=）
+node cli.mjs share "https://drive.uc.cn/s/XXXX?pwd=abcd"  # 先登录 UC；同样支持 fast.uc.cn 分享域名
 ```
-
-~~node cli.mjs share "https://drive.uc.cn/s/XXXX"            # UC 游客分享（提取码用 ?pwd=）~~（UC 已移除）
 
 始终输出 JSON，不需要任何格式参数：
 
@@ -205,11 +201,10 @@ node cli.mjs share "https://www.guangyapan.com/s/XXXX"     # 光鸭公开分享�
 ```sh
 node cli.mjs link "官方分享链接" --format json
 node cli.mjs link "https://www.guangyapan.com/s/XXXX" --format aria2  # 光鸭公开分享取链
+node cli.mjs link "https://drive.uc.cn/s/XXXX?pwd=abcd" --format curl  # 先登录 UC
 node cli.mjs link "官方分享链接" --format curl
 node cli.mjs link "官方分享链接" --format aria2 --file "目录/文件1.zip,目录/文件2.zip"
 ```
-
-~~node cli.mjs link "https://drive.uc.cn/s/XXXX?pwd=abcd" --format curl    # UC 游客取链~~（UC 已移除）
 
 | 参数 | 默认 / 约束 |
 | --- | --- |
@@ -231,10 +226,11 @@ node cli.mjs get "https://pan.xunlei.com/s/你的分享" --output "D:/Downloads"
 node cli.mjs get "官方分享链接" --output "./downloads"
 node cli.mjs get "官方分享链接" --output "./downloads" --file "目录/文件1.zip,目录/文件2.zip" --workers 4 --chunk 8
 node cli.mjs get "https://www.guangyapan.com/s/XXXX" --output "D:/Downloads"   # 光鸭公开分享下载
+node cli.mjs get "https://drive.uc.cn/s/XXXX?pwd=abcd" --output "D:/Downloads"   # 先登录 UC
 node cli.mjs get "https://pan.xunlei.com/s/VP5p24kKNhi70haf2_fvl86oA1?pwd=vu6z" --output "D:/Downloads" --engine sdk
 ```
 
-~~node cli.mjs get "https://drive.uc.cn/s/XXXX?pwd=abcd" --output "D:/Downloads"        # UC 游客下载~~（UC 已移除）
+UC 账号 Cookie 仅发送到官方 API，不随导出链接或 HTTP 文件传输发送。若 UC 要求重新登录，请执行 `node cli.mjs login uc`；若提示文件大小或权限受限，请在官网确认账号能否下载。
 
 | 参数 | 默认 / 约束 |
 | --- | --- |
@@ -266,7 +262,6 @@ node cli.mjs direct "https://example.com/file.zip" --output "./downloads/file.zi
 | 变量 | 作用 |
 | --- | --- |
 | ODE_CLOUD_HOME | 数据目录，默认用户主目录下 .ode-cloud；建议绝对私有路径 |
-| ODE_CLOUD_SDK_DIR | 可选覆盖迅雷 SDK 组件目录，默认项目内 native/win32-x64 |
 | ODE_CLOUD_DEBUG | 开启本机错误栈调试；分享日志前去敏 |
 
 ```powershell
@@ -274,7 +269,7 @@ $env:ODE_CLOUD_HOME = 'D:/Private/ode-cloud-data'
 node cli.mjs status all
 ```
 
-credentials.json 保存迅雷会话与设备信息，adapter-credentials.json 保存~~夸克/123/天翼/移动/百度~~（123 已移除，现为夸克/天翼/移动/百度），cloud-credentials.json 保存 115。~~pan123-device-id、~~tasks/、sdk/ 属于运行状态，不随源码分发。旧会话没有时间时 capturedAt 为 null。源码搬走不会迁移账号，不读取旧原项目或 XLPAN_* 变量。浏览器路径探测可能读取系统 PROGRAMFILES/LOCALAPPDATA，不是账号导入。
+credentials.json 保存迅雷会话与设备信息，adapter-credentials.json 保存夸克、天翼、移动、百度和 UC，cloud-credentials.json 保存 115。tasks/、sdk/ 属于运行状态，不随源码分发。旧会话没有时间时 capturedAt 为 null。源码搬走不会迁移账号，不读取旧原项目或 XLPAN_* 变量。浏览器路径探测可能读取系统 PROGRAMFILES/LOCALAPPDATA，不是账号导入。
 
 凭据是本机明文敏感数据，写入尝试使用 0600；Windows 还需 ACL/磁盘加密保护。不要放进公共/同步目录、仓库、ZIP、聊天或日志。手动 yes 不扩大官网来源或取消校验。临时浏览器与终端结束时清理；profile 若受系统限制未能删除，应按提示处理。
 
@@ -290,11 +285,11 @@ node urlsdk.mjs status xunlei --sdk
 
 
 
-默认目标为此脚本旁的 native/win32-x64，不是当前终端目录；设置 ODE_CLOUD_SDK_DIR 时安装到该目录（相对路径以当前终端目录为基准），与主程序现有 SDK 目录规则一致。ZIP 可有外层文件夹；仅安装 download.node 和 xl_thunder_sdk.dll，其他文件不写出，不运行安装脚本或原生代码。<u>ZIP 最大 32 MiB，单个组件最大 16 MiB。拒绝路径穿越、符号链接、加密/分卷/ZIP64 和重复组件。</u>
+SDK 组件固定安装及加载于项目内的 `native/win32-x64`，不受当前终端目录影响。ZIP 可有外层文件夹；仅安装 download.node 和 xl_thunder_sdk.dll，其他文件不写出，不运行安装脚本或原生代码。<u>ZIP 最大 32 MiB，单个组件最大 16 MiB。拒绝路径穿越、符号链接、加密/分卷/ZIP64 和重复组件。</u>
 
 只有两个组件都匹配安装器内固定的已知 SHA-256 才写入；摘要校验失败不会安装。已有同名文件不覆盖；请先自行备份并移走旧文件。已安装且摘要有效则只报告存在。下载 URL、解析出的直链不保存到项目、配置或日志；交互粘贴仍可能被终端回显或录屏记录。下载失败不会保存 ZIP，临时组件目录在结束时清理。
 
-安装完成后继续使用原来的 --engine sdk。组件仅支持 Windows x64，仍需匹配当前 Node ABI；安装成功不等于能加载、账号可用或能加速。默认 HTTP 不需要 SDK。组件来源及使用、分享授权由提供者负责，摘要不授予第三方再分发许可。旧发布包/历史暂存目录可能仍含 SDK，请勿将旧包作为新的无 SDK 版本分发。
+CLI 仍默认 HTTP；用 `--engine sdk` 可在迅雷下载时选择 SDK。网页界面仅迅雷默认选择 SDK，其他平台仍使用 HTTP。组件只支持 Windows x64，仍需匹配当前 Node ABI；安装成功不等于能加载、账号可用或能加速。组件来源及使用、分享授权由提供者负责，摘要不授予第三方再分发许可。旧发布包/历史暂存目录可能仍含 SDK，请勿将旧包作为新的无 SDK 版本分发。
 
 ## 7. 错误、测试与独立打包
 
